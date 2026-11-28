@@ -294,11 +294,13 @@ class MainActivity : AppCompatActivity() {
         val allowed = mockAllowed()
         val shizuku = ShizukuHelper.isRunning()
 
-        b.tvDot.textColor = when {
-            running -> 0xFF3DDC84.toInt()
-            allowed -> 0xFF2F6BFF.toInt()
-            else -> 0xFF66666E.toInt()
-        }
+        b.tvDot.setTextColor(
+            when {
+                running -> 0xFF3DDC84.toInt()
+                allowed -> 0xFF2F6BFF.toInt()
+                else -> 0xFF66666E.toInt()
+            }
+        )
 
         b.tvStatus.text = when {
             running -> "模拟中 · 正在下发坐标"
