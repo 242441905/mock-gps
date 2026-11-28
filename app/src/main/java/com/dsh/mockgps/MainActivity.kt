@@ -204,7 +204,8 @@ class MainActivity : AppCompatActivity() {
                 refreshUi()
             }
             .onFailure {
-                toast("失败：${it.message}")
+                toast("Shizuku 授权失败：${it.message}\n可改用开发者选项")
+                openDevSettings()
             }
     }
 
