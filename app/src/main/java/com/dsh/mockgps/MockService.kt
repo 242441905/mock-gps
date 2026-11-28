@@ -46,8 +46,8 @@ class MockService : Service() {
 
         private const val CHANNEL_ID = "mock_gps_run"
         private const val NOTIF_ID = 1001
-        private const val INTERVAL_MS = 200L
-        private const val TICK_SEC = 0.2
+        private const val INTERVAL_MS = 100L
+        private const val TICK_SEC = 0.1
 
         /** UI 侧可直接读这些字段刷新界面 */
         @Volatile var running: Boolean = false
@@ -57,6 +57,17 @@ class MockService : Service() {
         @Volatile var tgtLng: Double = 0.0
         @Volatile var speedKmh: Double = 0.0
         @Volatile var lastError: String? = null
+
+        /** 诊断：实际注册成功的 provider 列表，微信不生效时看这里 */
+        @Volatile var activeProviders: String = ""
+
+        /** 要注入的 provider，按优先级；不存在的会被跳过 */
+        private val PROVIDERS = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            "fused",
+            LocationManager.PASSIVE_PROVIDER
+        )
     }
 
     private val ui = Handler(Looper.getMainLooper())
@@ -125,13 +136,14 @@ class MockService : Service() {
         running = false
         ui.removeCallbacks(ticker)
         try {
-            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            for (p in PROVIDERS) {
                 lm.setTestProviderEnabled(p, false)
                 lm.removeTestProvider(p)
             }
         } catch (_: Exception) {
         }
         providersReady = false
+        activeProviders = ""
         releaseWake()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -140,7 +152,8 @@ class MockService : Service() {
     /** 注册 test provider，返回是否成功（失败通常是没拿到 mock location 权限） */
     private fun setupProviders(): Boolean {
         var ok = false
-        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        val active = mutableListOf<String>()
+        for (p in PROVIDERS) {
             try {
                 try {
                     lm.removeTestProvider(p)
@@ -160,10 +173,12 @@ class MockService : Service() {
                 )
                 lm.setTestProviderEnabled(p, true)
                 ok = true
+                active.add(p)
             } catch (t: Throwable) {
-                lastError = "${t.javaClass.simpleName}: ${t.message}"
+                lastError = "$p 注册失败：${t.javaClass.simpleName}"
             }
         }
+        activeProviders = active.joinToString(",")
         return ok
     }
 
@@ -173,7 +188,7 @@ class MockService : Service() {
         val brg = bearing(curLat, curLng, tgtLat, tgtLng).toFloat()
         val spd = (speedKmh / 3.6).toFloat()
 
-        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        for (p in PROVIDERS) {
             try {
                 val loc = Location(p)
                 loc.latitude = curLat
