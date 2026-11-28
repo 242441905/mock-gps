@@ -38,6 +38,10 @@ class MainActivity : AppCompatActivity() {
     private var marker: Marker? = null
     private var speedKmh = 0.0
 
+    /** 实际注入给系统的坐标（WGS84）；target 是地图上的 GCJ-02 显示点 */
+    private var mockLat = 0.0
+    private var mockLng = 0.0
+
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
@@ -147,6 +151,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun setTarget(p: GeoPoint) {
         target = p
+        // 地图是高德瓦片（GCJ-02），注入前转成 WGS84，否则国内会偏 300~600 米
+        val wgs = CoordTransform.gcj02ToWgs84(p.latitude, p.longitude)
+        mockLat = wgs[0]
+        mockLng = wgs[1]
+
         if (marker == null) {
             marker = Marker(b.map).apply {
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
@@ -161,8 +170,8 @@ class MainActivity : AppCompatActivity() {
         if (MockService.running) {
             val i = Intent(this, MockService::class.java).apply {
                 action = MockService.ACTION_TARGET
-                putExtra(MockService.EXTRA_LAT, p.latitude)
-                putExtra(MockService.EXTRA_LNG, p.longitude)
+                putExtra(MockService.EXTRA_LAT, mockLat)
+                putExtra(MockService.EXTRA_LNG, mockLng)
             }
             startService(i)
         }
@@ -251,8 +260,8 @@ class MainActivity : AppCompatActivity() {
     private fun startMock(p: GeoPoint) {
         val i = Intent(this, MockService::class.java).apply {
             action = MockService.ACTION_START
-            putExtra(MockService.EXTRA_LAT, p.latitude)
-            putExtra(MockService.EXTRA_LNG, p.longitude)
+            putExtra(MockService.EXTRA_LAT, mockLat)
+            putExtra(MockService.EXTRA_LNG, mockLng)
             putExtra(MockService.EXTRA_SPEED, speedKmh)
         }
         ContextCompat.startForegroundService(this, i)
@@ -319,7 +328,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 String.format(
                     Locale.ROOT,
-                    "当前 %.6f, %.6f\n目标 %.6f, %.6f · 剩余 %.0f m",
+                    "当前(WGS84) %.6f, %.6f\n目标 %.6f, %.6f · 剩余 %.0f m",
                     MockService.curLat, MockService.curLng,
                     MockService.tgtLat, MockService.tgtLng, d
                 )
@@ -331,7 +340,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (MockService.running) {
-            b.map.controller.setCenter(GeoPoint(MockService.curLat, MockService.curLng))
+            // 服务里存的是 WGS84，转回 GCJ-02 才能和高德瓦片对齐
+            val g = CoordTransform.wgs84ToGcj02(MockService.curLat, MockService.curLng)
+            b.map.controller.setCenter(GeoPoint(g[0], g[1]))
         }
     }
 
