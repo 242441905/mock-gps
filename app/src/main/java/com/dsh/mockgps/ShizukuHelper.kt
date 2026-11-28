@@ -52,11 +52,7 @@ object ShizukuHelper {
     }
 
     private fun exec(cmd: String): String {
-        val process = Shizuku.newProcess(
-            arrayOf("sh", "-c", cmd),
-            null,
-            null
-        )
+        val process = ShizukuShell.exec(cmd)
         val stdout = process.inputStream.bufferedReader().use { it.readText() }
         val stderr = process.errorStream.bufferedReader().use { it.readText() }
         val code = process.waitFor()
