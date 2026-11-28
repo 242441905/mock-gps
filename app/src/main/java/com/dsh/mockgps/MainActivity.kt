@@ -334,7 +334,8 @@ class MainActivity : AppCompatActivity() {
             .setTitle("收藏位置")
             .setView(input)
             .setPositiveButton("保存") { _, _ ->
-                val name = input.text?.toString()?.trim().ifBlank { targetLabel.ifBlank { "未命名" } }
+                val name = input.text?.toString()?.trim().orEmpty()
+                    .ifBlank { targetLabel.ifBlank { "未命名" } }
                 Favorites.add(this, Favorites.Fav(name, t.latitude, t.longitude, false))
                 toast("已收藏：$name")
             }
@@ -368,15 +369,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDiagnostics() {
+        toast("正在查询出口 IP…")
+        Thread {
+            val ip = IpCheck.query(true)
+            ui.post { renderDiagnostics(ip) }
+        }.start()
+    }
+
+    private fun renderDiagnostics(ip: IpCheck.Info?) {
         val sb = StringBuilder()
         sb.append("模拟位置权限：").append(if (mockAllowed()) "✅ 已允许" else "❌ 未允许").append("\n")
         sb.append("Shizuku：").append(if (ShizukuHelper.isRunning()) "✅ 已连接" else "❌ 未运行").append("\n")
         sb.append("服务：").append(if (MockService.running) "✅ 运行中" else "⏸ 已停止").append("\n")
-        sb.append("注入 provider：")
-            .append(MockService.activeProviders.ifBlank { "（未启动）" }).append("\n")
+        sb.append("注入 provider：").append(MockService.activeProviders.ifBlank { "（未启动）" }).append("\n")
         MockService.lastError?.let { sb.append("最近错误：").append(it).append("\n") }
-        sb.append("\n──── 系统定位实况 ────\n")
 
+        sb.append("\n──── 出口 IP ────\n")
+        if (ip == null) {
+            sb.append("查询失败，检查网络\n")
+        } else {
+            sb.append(ip.ip).append("\n")
+            sb.append(ip.summary()).append("\n")
+            sb.append(String.format(Locale.ROOT, "IP 归属坐标：%.4f, %.4f\n", ip.lat, ip.lng))
+        }
+
+        sb.append("\n──── 系统定位实况 ────\n")
         try {
             val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
             for (p in lm.getProviders(true)) {
@@ -398,6 +415,25 @@ class MainActivity : AppCompatActivity() {
             }
         } catch (t: Throwable) {
             sb.append("读取失败：").append(t.message).append("\n")
+        }
+
+        sb.append("\n──── 属地判断 ────\n")
+        val t = targetWgs
+        if (t != null) {
+            sb.append(String.format(Locale.ROOT, "GPS 模拟：%.4f, %.4f\n", t.latitude, t.longitude))
+            if (ip != null) {
+                val km = distance(t.latitude, t.longitude, ip.lat, ip.lng) / 1000
+                sb.append(String.format(Locale.ROOT, "IP 归属：%.4f, %.4f\n", ip.lat, ip.lng))
+                sb.append(String.format(Locale.ROOT, "两者相距：%.0f km\n", km))
+                if (km > 50) {
+                    sb.append("⚠️ 抖音 IP 属地会显示「").append(ip.place()).append("」\n")
+                    sb.append("要改属地必须换出口 IP（走代理）")
+                } else {
+                    sb.append("✅ GPS 与 IP 基本一致，属地不会露馅")
+                }
+            }
+        } else {
+            sb.append("还没选点")
         }
 
         val tv = TextView(this).apply {
