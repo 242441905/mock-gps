@@ -17,14 +17,26 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK platform 36
+      - name: Setup Android SDK (manual)
         run: |
+          set -e
+          export ANDROID_HOME="$HOME/android-sdk"
+          mkdir -p "$ANDROID_HOME/cmdline-tools"
+          curl -sSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline.zip
+          unzip -q /tmp/cmdline.zip -d "$ANDROID_HOME/cmdline-tools"
+          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
+          echo "ANDROID_HOME=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> $GITHUB_ENV
+          echo "sdk dir: $ANDROID_HOME"
+          ls "$ANDROID_HOME/cmdline-tools/latest/bin"
+
+      - name: Install SDK packages
+        run: |
+          set -e
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;35.0.0" > /dev/null 2>&1 || true
-          sdkmanager --list_installed 2>/dev/null | head -20 || true
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
+          sdkmanager --list_installed | head -30
 
       - name: Download Gradle
         run: |
