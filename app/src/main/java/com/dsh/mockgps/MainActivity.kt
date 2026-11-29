@@ -23,6 +23,9 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -446,12 +449,31 @@ class MainActivity : ComponentActivity() {
         val insets = WindowInsets.systemBars.asPaddingValues()
         val map = mapView
 
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(Palette.Bg)) {
             if (map != null) {
                 AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
             }
 
-            // 顶部：状态 + 搜索入口
+            // HUD 四角 + 扫描线
+            HudFrame(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp)
+                    .padding(
+                        top = insets.calculateTopPadding() + 116.dp,
+                        bottom = insets.calculateBottomPadding() + 178.dp
+                    ),
+                scanning = running
+            )
+
+            // 模拟中：屏幕中心脉冲环
+            if (running) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    PulseMarker(Modifier.size(180.dp))
+                }
+            }
+
+            // 顶部：状态 + 搜索
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -464,27 +486,24 @@ class MainActivity : ComponentActivity() {
                 SearchEntry()
             }
 
-            // 右侧悬浮按钮
+            // 右侧悬浮
             Column(
                 Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GlowIconButton(Glyph.Layers, active = true) { cycleLayer() }
-                GlowIconButton(Glyph.Star) { showFavDialog = true }
-                GlowIconButton(Glyph.Sliders) {
+                GlassButton(Glyph.Layers, active = true) { cycleLayer() }
+                GlassButton(Glyph.Star) { showFavDialog = true }
+                GlassButton(Glyph.Sliders) {
                     diagText = buildDiag()
                     showDiagDialog = true
                 }
             }
 
-            // 底部控制面板
             ControlPanel(Modifier.align(Alignment.BottomCenter))
 
-            if (searchOpen) {
-                SearchOverlay()
-            }
+            if (searchOpen) SearchOverlay()
         }
 
         if (showFavDialog) {
@@ -510,7 +529,8 @@ class MainActivity : ComponentActivity() {
                                     Text(f.name, color = Palette.Text, fontSize = 15.sp)
                                     Text(
                                         String.format(Locale.ROOT, "%.5f, %.5f", f.lat, f.lng),
-                                        color = Palette.Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                                        color = Palette.Muted, fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace
                                     )
                                 }
                             }
@@ -529,7 +549,7 @@ class MainActivity : ComponentActivity() {
         if (showDiagDialog) {
             AlertDialog(
                 onDismissRequest = { showDiagDialog = false },
-                title = { Text("自检", color = Palette.Text) },
+                title = { Text("系统自检", color = Palette.Text) },
                 text = {
                     Text(
                         diagText,
@@ -550,18 +570,31 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun StatusChip() {
-        val dot = if (running) Palette.Accent else if (authorized) Palette.Primary else Palette.Muted
+        val dot = if (running) Palette.Cyan else if (authorized) Palette.Primary else Palette.Muted
+        val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "dot")
+            .animateFloat(
+                0.35f, 1f,
+                androidx.compose.animation.core.infiniteRepeatable(
+                    androidx.compose.animation.core.tween(1200),
+                    androidx.compose.animation.core.RepeatMode.Reverse
+                ),
+                label = "dp"
+            )
         Row(
             Modifier
-                .clip(RoundedCornerShape(20.dp))
-                .background(Palette.Surface.copy(alpha = 0.88f))
-                .border(1.dp, Palette.Line, RoundedCornerShape(20.dp))
-                .padding(horizontal = 12.dp, vertical = 7.dp),
+                .liquidGlass(RoundedCornerShape(22.dp), tint = Color(0x14FFFFFF), elevation = 10.dp)
+                .padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .graphicsLayer { alpha = if (running) pulse else 1f }
+                    .clip(CircleShape)
+                    .background(dot)
+            )
             Spacer(Modifier.width(8.dp))
-            Text(statusText, color = Palette.Text.copy(alpha = 0.9f), fontSize = 11.sp)
+            Text(statusText, color = Palette.Text.copy(alpha = 0.92f), fontSize = 11.sp)
         }
     }
 
@@ -570,16 +603,16 @@ class MainActivity : ComponentActivity() {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Palette.Surface.copy(alpha = 0.9f))
-                .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
+                .liquidGlass(RoundedCornerShape(20.dp), tint = Color(0x12FFFFFF), elevation = 12.dp)
                 .clickable { searchOpen = true }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlyphIcon(Glyph.Search, Palette.Muted, 17.dp)
+            GlyphIcon(Glyph.Search, Palette.Cyan, 16.dp)
             Spacer(Modifier.width(10.dp))
             Text("搜索全球地点", color = Palette.Muted, fontSize = 14.sp)
+            Spacer(Modifier.weight(1f))
+            Text("⌘K", color = Palette.Muted.copy(alpha = 0.5f), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
         }
     }
 
@@ -600,23 +633,34 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ControlPanel(modifier: Modifier = Modifier) {
         val insets = WindowInsets.systemBars.asPaddingValues()
+
+        // 3D：按住时轻微前倾，松开回弹
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val tiltX by animateFloatAsState(
+            targetValue = if (pressed) -2.5f else 0f,
+            animationSpec = tween(220), label = "tilt"
+        )
+
         Column(
             modifier
                 .padding(horizontal = 12.dp)
                 .padding(bottom = insets.calculateBottomPadding() + 12.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(Brush.verticalGradient(listOf(Palette.SurfaceHi, Palette.Surface)))
-                .border(1.dp, Palette.Line, RoundedCornerShape(26.dp))
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .graphicsLayer {
+                    rotationX = tiltX
+                    cameraDistance = 24f * density
+                }
+                .liquidGlass(RoundedCornerShape(28.dp), tint = Color(0x1CFFFFFF), elevation = 24.dp)
+                .clickable(interactionSource = interaction, indication = null) {}
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            // 拖动条
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
-                    .size(width = 34.dp, height = 4.dp)
+                    .size(width = 36.dp, height = 3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Palette.Line)
+                    .background(Color.White.copy(alpha = 0.25f))
             )
 
             Spacer(Modifier.height(14.dp))
@@ -624,17 +668,20 @@ class MainActivity : ComponentActivity() {
             val la = targetLat
             val ln = targetLng
             if (la != null && ln != null) {
-                Column {
-                    Text(
-                        targetLabel.ifBlank { "已选位置" },
-                        color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        String.format(Locale.ROOT, "%.6f, %.6f", la, ln),
-                        color = Palette.Muted, style = MonoStyle
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GlyphIcon(Glyph.Pin, Palette.Cyan, 15.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            targetLabel.ifBlank { "已选位置" },
+                            color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            String.format(Locale.ROOT, "%.6f, %.6f", la, ln),
+                            color = Palette.Muted, style = MonoStyle
+                        )
+                    }
                 }
             } else {
                 Text("点地图选位置 · 长按设终点", color = Palette.Muted, fontSize = 13.sp)
@@ -644,10 +691,12 @@ class MainActivity : ComponentActivity() {
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    String.format(Locale.ROOT, "%.0f km/h", speed),
-                    color = Palette.PrimaryGlow, fontSize = 12.sp, fontFamily = FontFamily.Monospace
+                    String.format(Locale.ROOT, "%03.0f", speed),
+                    color = Palette.Cyan, fontSize = 17.sp, fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
                 )
-                Spacer(Modifier.width(10.dp))
+                Text(" km/h", color = Palette.Muted, fontSize = 10.sp)
+                Spacer(Modifier.width(12.dp))
                 Slider(
                     value = speed.toFloat(),
                     onValueChange = {
@@ -657,34 +706,41 @@ class MainActivity : ComponentActivity() {
                     valueRange = 0f..200f,
                     modifier = Modifier.weight(1f),
                     colors = SliderDefaults.colors(
-                        thumbColor = Palette.Primary,
+                        thumbColor = Palette.Cyan,
                         activeTrackColor = Palette.Primary,
-                        inactiveTrackColor = Palette.Line
+                        inactiveTrackColor = Color.White.copy(alpha = 0.12f)
                     )
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GlowIconButton(Glyph.Star, size = 44.dp, tint = Palette.Muted) { favoriteCurrent() }
+                GlassButton(Glyph.Star, size = 44.dp, tint = Palette.Muted) { favoriteCurrent() }
                 Spacer(Modifier.width(10.dp))
-                GlowIconButton(
-                    Glyph.Crosshair, size = 44.dp, tint = Palette.Muted
-                ) { onGrantClick() }
+                GlassButton(Glyph.Crosshair, size = 44.dp, tint = Palette.Muted) { onGrantClick() }
                 Spacer(Modifier.width(12.dp))
 
                 Row(
                     Modifier
                         .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(23.dp))
+                        .height(48.dp)
+                        .shadow(
+                            elevation = 12.dp,
+                            shape = RoundedCornerShape(24.dp),
+                            ambientColor = (if (running) Palette.Danger else Palette.Primary).copy(alpha = 0.6f)
+                        )
+                        .clip(RoundedCornerShape(24.dp))
                         .background(
-                            if (running) Brush.horizontalGradient(
-                                listOf(Palette.Danger.copy(alpha = 0.9f), Palette.Danger.copy(alpha = 0.65f))
-                            ) else Brush.horizontalGradient(
-                                listOf(Palette.Primary, Palette.Primary.copy(alpha = 0.75f))
-                            )
+                            if (running) {
+                                Brush.horizontalGradient(
+                                    listOf(Palette.Danger, Palette.Danger.copy(alpha = 0.7f))
+                                )
+                            } else {
+                                Brush.horizontalGradient(
+                                    listOf(Palette.Primary, Palette.Violet)
+                                )
+                            }
                         )
                         .clickable { toggleMock() },
                     horizontalArrangement = Arrangement.Center,
@@ -693,7 +749,7 @@ class MainActivity : ComponentActivity() {
                     GlyphIcon(if (running) Glyph.Stop else Glyph.Play, Color.White, 16.dp)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (running) "停止" else "开始模拟",
+                        if (running) "停止模拟" else "开始模拟",
                         color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -724,21 +780,19 @@ class MainActivity : ComponentActivity() {
                     Row(
                         Modifier
                             .weight(1f)
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Palette.Surface)
-                            .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
+                            .height(52.dp)
+                            .liquidGlass(RoundedCornerShape(20.dp), tint = Color(0x16FFFFFF))
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        GlyphIcon(Glyph.Search, Palette.Muted, 16.dp)
+                        GlyphIcon(Glyph.Search, Palette.Cyan, 16.dp)
                         Spacer(Modifier.width(10.dp))
                         BasicTextField(
                             value = query,
                             onValueChange = { query = it },
                             singleLine = true,
                             textStyle = TextStyle(color = Palette.Text, fontSize = 15.sp),
-                            cursorBrush = SolidColor(Palette.Primary),
+                            cursorBrush = SolidColor(Palette.Cyan),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {
                                 if (query.isNotBlank()) {
@@ -754,13 +808,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    GlowIconButton(Glyph.Close, size = 42.dp) {
+                    GlassButton(Glyph.Close, size = 44.dp) {
                         searchOpen = false
                         results = emptyList()
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(18.dp))
 
                 if (loading) {
                     Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
@@ -774,7 +828,8 @@ class MainActivity : ComponentActivity() {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .padding(vertical = 3.dp)
+                                    .liquidGlass(RoundedCornerShape(16.dp), tint = Color(0x0EFFFFFF), elevation = 4.dp)
                                     .clickable {
                                         setTargetWgs(r.lat, r.lng, r.name)
                                         mapView?.controller?.animateTo(toLayer(r.lat, r.lng))
@@ -799,8 +854,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 } else if (!loading) {
-                    Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
-                        Text("输入地名后回车搜索", color = Palette.Muted, fontSize = 13.sp)
+                    Box(Modifier.fillMaxWidth().padding(top = 70.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            GlyphIcon(Glyph.Target, Palette.Muted.copy(alpha = 0.5f), 40.dp)
+                            Spacer(Modifier.height(14.dp))
+                            Text("输入地名，回车搜索全球", color = Palette.Muted, fontSize = 13.sp)
+                        }
                     }
                 }
             }
