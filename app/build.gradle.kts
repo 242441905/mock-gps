@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -11,8 +12,9 @@ android {
         applicationId = "com.dsh.mockgps"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
+        vectorDrawables { useSupportLibrary = true }
     }
 
     buildTypes {
@@ -21,7 +23,6 @@ android {
         }
         release {
             isMinifyEnabled = false
-            // 用 debug 签名，方便直接侧载安装
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -34,25 +35,34 @@ android {
         jvmTarget = "17"
     }
     buildFeatures {
-        viewBinding = true
+        compose = true
     }
     packaging {
         resources {
-            excludes += setOf("META-INF/*.kotlin_module")
+            excludes += setOf(
+                "META-INF/*.kotlin_module",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*"
+            )
         }
     }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
-    // 地图（OSM 瓦片引擎，配高德瓦片源，国内直连）
+    implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+
+    // 地图：osmdroid 位图瓦片引擎，配全球瓦片源
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 
-    // Shizuku：免 root 拿到 shell 权限，自动允许本应用模拟位置
+    // Shizuku：免 root 放开模拟位置
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 }
