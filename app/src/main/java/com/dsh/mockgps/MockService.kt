@@ -58,8 +58,15 @@ class MockService : Service() {
         @Volatile var speedKmh: Double = 0.0
         @Volatile var lastError: String? = null
 
-        /** 诊断：实际注册成功的 provider 列表，微信不生效时看这里 */
+        /** 诊断：实际注册成功的 provider 列表 */
         @Volatile var activeProviders: String = ""
+
+        /** 健康监控 */
+        @Volatile var healthy: Boolean = true
+        @Volatile var healthReason: String = ""
+        @Volatile var restartCount: Int = 0
+        @Volatile var lastInjectAt: Long = 0L
+        @Volatile var providerCount: Int = 0
 
         /** 要注入的 provider，按优先级；不存在的会被跳过 */
         private val PROVIDERS = listOf(
@@ -74,12 +81,24 @@ class MockService : Service() {
     private lateinit var lm: LocationManager
     private var wakeLock: PowerManager.WakeLock? = null
     private var providersReady = false
+    private var floatWindow: FloatWindow? = null
+    private var tickCount = 0L
 
     private val ticker = object : Runnable {
         override fun run() {
             if (!running) return
             advance(TICK_SEC)
             pushLocation()
+
+            tickCount++
+            if (tickCount % 10L == 0L) {          // 每秒刷新悬浮窗
+                floatWindow?.update(
+                    curLat, curLng, speedKmh, healthy, restartCount, providerCount
+                )
+            }
+            if (tickCount % 50L == 0L) {          // 每 5 秒体检
+                healthCheck()
+            }
             ui.postDelayed(this, INTERVAL_MS)
         }
     }
@@ -127,6 +146,30 @@ class MockService : Service() {
 
         if (!providersReady) providersReady = setupProviders()
 
+        healthy = true
+        healthReason = ""
+        restartCount = 0
+        lastInjectAt = 0L
+
+        if (floatWindow == null) {
+            floatWindow = FloatWindow(this).apply {
+                onStop = { stopMocking() }
+                onOpen = {
+                    runCatching {
+                        startActivity(
+                            Intent(this@MockService, MainActivity::class.java).apply {
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        floatWindow?.show()
+
         running = true
         ui.removeCallbacks(ticker)
         ui.post(ticker)
@@ -144,6 +187,9 @@ class MockService : Service() {
         }
         providersReady = false
         activeProviders = ""
+        providerCount = 0
+        floatWindow?.hide()
+        floatWindow = null
         releaseWake()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -188,6 +234,7 @@ class MockService : Service() {
         val brg = bearing(curLat, curLng, tgtLat, tgtLng).toFloat()
         val spd = (speedKmh / 3.6).toFloat()
 
+        var success = 0
         for (p in PROVIDERS) {
             try {
                 val loc = Location(p)
@@ -205,9 +252,73 @@ class MockService : Service() {
                     loc.bearingAccuracyDegrees = 1.0f
                 }
                 lm.setTestProviderLocation(p, loc)
+                success++
             } catch (t: Throwable) {
                 lastError = "${t.javaClass.simpleName}: ${t.message}"
             }
+        }
+
+        providerCount = success
+        if (success > 0) lastInjectAt = System.currentTimeMillis()
+    }
+
+    /**
+     * 健康体检：每 5 秒跑一次。
+     *
+     * 判定失效的三种情况：
+     * 1. 超过 3 秒没有一次成功注入（provider 被系统回收）
+     * 2. gps / network provider 被禁用
+     * 3. 系统返回的定位和注入坐标偏差 > 300m（说明被真实定位覆盖）
+     *
+     * 任一命中就重建 provider 并补发一次坐标，计入自愈次数。
+     */
+    private fun healthCheck() {
+        val now = System.currentTimeMillis()
+        var ok = true
+        var reason = ""
+
+        if (now - lastInjectAt > 3000L) {
+            ok = false
+            reason = "注入停滞"
+        }
+
+        for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            val enabled = runCatching { lm.isProviderEnabled(p) }.getOrDefault(true)
+            if (!enabled) {
+                ok = false
+                reason = "$p 被系统禁用"
+            }
+        }
+
+        val sys = runCatching {
+            lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+        }.getOrNull()
+        if (sys != null) {
+            val d = haversine(sys.latitude, sys.longitude, curLat, curLng)
+            if (d > 300.0) {
+                ok = false
+                reason = "位置被真实定位覆盖 ${d.toInt()}m"
+            }
+        }
+
+        if (ok) {
+            healthy = true
+            healthReason = ""
+            return
+        }
+
+        // 自愈
+        restartCount++
+        healthy = false
+        healthReason = reason
+        providersReady = false
+        val rebuilt = setupProviders()
+        if (rebuilt) {
+            pushLocation()
+            healthy = true
+            healthReason = ""
+        } else {
+            lastError = "自愈失败：无法重建 provider"
         }
     }
 
