@@ -9,11 +9,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.dsh.mockgps"
+        applicationId = "my.MYdingwei.com"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 4
+        versionName = "4.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
