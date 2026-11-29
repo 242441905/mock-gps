@@ -124,6 +124,7 @@ class MainActivity : ComponentActivity() {
     private var panelExpanded by mutableStateOf(false)
     private var showFavDialog by mutableStateOf(false)
     private var showDiagDialog by mutableStateOf(false)
+    private var showLayerDialog by mutableStateOf(false)
     private var diagText by mutableStateOf("正在读取…")
     private var crashText by mutableStateOf<String?>(null)
 
@@ -163,6 +164,16 @@ class MainActivity : ComponentActivity() {
         mapView = map
         applyLayerInternal()
         installTapHandler()
+
+        // 打开就有位置，别让地图空着
+        val init = lastKnownLocation()
+        if (init != null) {
+            map.controller.setCenter(init)
+            setTargetWgs(init.latitude, init.longitude, "我的位置")
+        } else {
+            map.controller.setCenter(GeoPoint(39.9087, 116.3975))
+            setTargetWgs(39.9087, 116.3975, "默认位置 · 北京")
+        }
 
         favList.clear()
         favList.addAll(Favorites.load(this))
@@ -242,6 +253,15 @@ class MainActivity : ComponentActivity() {
     }
 
     // ---------------- 地图 ----------------
+
+    /** 读设备最后已知位置（WGS84），没有权限或没数据就返回 null */
+    private fun lastKnownLocation(): GeoPoint? = runCatching {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        lm.getProviders(true)
+            .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }
+            ?.let { GeoPoint(it.latitude, it.longitude) }
+    }.getOrNull()
 
     private fun installTapHandler() {
         val map = mapView ?: return
@@ -541,7 +561,7 @@ class MainActivity : ComponentActivity() {
                     .padding(end = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                GlassButton(Glyph.Layers, active = true) { cycleLayer() }
+                GlassButton(Glyph.Layers, active = true) { showLayerDialog = true }
                 GlassButton(Glyph.Star) { showFavDialog = true }
                 GlassButton(Glyph.Sliders) {
                     diagText = buildDiag()
@@ -587,6 +607,56 @@ class MainActivity : ComponentActivity() {
                 },
                 confirmButton = {
                     TextButton(onClick = { showFavDialog = false }) {
+                        Text("关闭", color = Palette.Primary)
+                    }
+                },
+                containerColor = Palette.Surface
+            )
+        }
+
+        if (showLayerDialog) {
+            AlertDialog(
+                onDismissRequest = { showLayerDialog = false },
+                title = { Text("地图图层", color = Palette.Text) },
+                text = {
+                    Column {
+                        MapLayer.values().forEach { l ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        layer = l
+                                        applyLayerInternal()
+                                        targetLat?.let { la ->
+                                            targetLng?.let { ln ->
+                                                marker?.position = toLayer(la, ln)
+                                                mapView?.controller?.animateTo(toLayer(la, ln))
+                                            }
+                                        }
+                                        mapView?.invalidate()
+                                        showLayerDialog = false
+                                    }
+                                    .padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (layer == l) Palette.Cyan else Palette.Muted.copy(alpha = 0.4f))
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    l.title,
+                                    color = if (layer == l) Palette.Text else Palette.Muted,
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showLayerDialog = false }) {
                         Text("关闭", color = Palette.Primary)
                     }
                 },
