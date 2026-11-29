@@ -52,6 +52,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import java.io.File
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,6 +125,7 @@ class MainActivity : ComponentActivity() {
     private var showFavDialog by mutableStateOf(false)
     private var showDiagDialog by mutableStateOf(false)
     private var diagText by mutableStateOf("正在读取…")
+    private var crashText by mutableStateOf<String?>(null)
 
     private val favList = mutableStateListOf<Favorites.Fav>()
 
@@ -136,6 +140,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        installCrashGuard()
+        crashText = readCrash()
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
         Configuration.getInstance().userAgentValue = packageName
@@ -161,10 +167,42 @@ class MainActivity : ComponentActivity() {
         favList.clear()
         favList.addAll(Favorites.load(this))
 
-        Shizuku.addRequestPermissionResultListener(shizukuListener)
+        runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         requestRuntimePermissions()
-        setContent { AppRoot() }
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Palette.Primary,
+                    onPrimary = Color.White,
+                    secondary = Palette.Cyan,
+                    background = Palette.Bg,
+                    surface = Palette.Surface,
+                    onBackground = Palette.Text,
+                    onSurface = Palette.Text
+                )
+            ) {
+                AppRoot()
+            }
+        }
     }
+
+    private fun installCrashGuard() {
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                File(filesDir, "last_crash.txt").writeText(
+                    "time=" + System.currentTimeMillis() + "\n" +
+                            android.util.Log.getStackTraceString(e)
+                )
+            }
+            prev?.uncaughtException(t, e)
+        }
+    }
+
+    private fun readCrash(): String? = runCatching {
+        val f = File(filesDir, "last_crash.txt")
+        if (f.exists()) f.readText() else null
+    }.getOrNull()
 
     @Composable
     private fun AppRoot() {
@@ -183,6 +221,15 @@ class MainActivity : ComponentActivity() {
                 }
                 delay(300)
             }
+        }
+
+        val crash = crashText
+        if (crash != null) {
+            CrashScreen(crash) {
+                runCatching { File(filesDir, "last_crash.txt").delete() }
+                crashText = null
+            }
+            return
         }
 
         Box(Modifier.fillMaxSize().background(Palette.Bg)) {
@@ -435,7 +482,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(shizukuListener)
+        runCatching { Shizuku.removeRequestPermissionResultListener(shizukuListener) }
         super.onDestroy()
     }
 
