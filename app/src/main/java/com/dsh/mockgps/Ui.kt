@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -504,7 +505,7 @@ fun SplashScreen(onFinish: () -> Unit) {
                     .clip(CircleShape)
             ) {
                 Image(
-                    painter = painterResource(R.mipmap.ic_launcher),
+                    painter = painterResource(R.mipmap.ic_launcher_foreground),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop
@@ -563,6 +564,60 @@ fun SplashScreen(onFinish: () -> Unit) {
                     letterSpacing = 3.sp,
                     fontFamily = FontFamily.Monospace
                 )
+            }
+        }
+    }
+}
+
+
+/** 上次启动崩溃时显示堆栈，方便定位问题 */
+@Composable
+fun CrashScreen(text: String, onDismiss: () -> Unit) {
+    val scroll = androidx.compose.foundation.rememberScrollState()
+    Box(Modifier.fillMaxSize().background(Palette.Bg)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(20.dp)
+        ) {
+            Text(
+                "上次启动崩溃",
+                color = Palette.Danger,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "把下面的内容发给我即可定位",
+                color = Palette.Muted,
+                fontSize = 11.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .liquidGlass(RoundedCornerShape(16.dp), tint = Color(0x0EFFFFFF), elevation = 4.dp)
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text,
+                    color = Palette.Text.copy(alpha = 0.85f),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.verticalScroll(scroll)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center) {
+                Box(
+                    Modifier
+                        .liquidGlass(RoundedCornerShape(24.dp), tint = Color(0x1AFFFFFF))
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 28.dp, vertical = 13.dp)
+                ) {
+                    Text("清除并继续", color = Palette.Text, fontSize = 14.sp)
+                }
             }
         }
     }
