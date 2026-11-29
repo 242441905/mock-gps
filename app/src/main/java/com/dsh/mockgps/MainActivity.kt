@@ -1,7 +1,6 @@
 package com.dsh.mockgps
 
 import android.Manifest
-import android.app.AlertDialog
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
@@ -9,28 +8,78 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
-import android.text.InputType
-import android.view.Gravity
-import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import com.dsh.mockgps.databinding.ActivityMainBinding
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import rikka.shizuku.Shizuku
@@ -40,130 +89,144 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
-    /** 三种图层，gcj 标记该图层坐标系是否为 GCJ-02 */
-    enum class Layer(val title: String, val gcj: Boolean) {
-        GAODE("高德 · 国内", true),
-        ESRI_STREET("全球街道", false),
-        ESRI_SAT("全球卫星", false)
+    enum class MapLayer(val title: String, val gcj: Boolean) {
+        STREET("全球街道", false),
+        SATELLITE("全球卫星", false),
+        GAODE("高德 · 国内", true)
     }
 
-    private lateinit var b: ActivityMainBinding
-    private val ui = Handler(Looper.getMainLooper())
-    private var layer = Layer.GAODE
-    private var marker: Marker? = null
-    private var speedKmh = 0.0
+    // ---- Compose 可见状态 ----
+    private var running by mutableStateOf(false)
+    private var curLat by mutableStateOf(0.0)
+    private var curLng by mutableStateOf(0.0)
+    private var targetLat by mutableStateOf<Double?>(null)
+    private var targetLng by mutableStateOf<Double?>(null)
+    private var targetLabel by mutableStateOf("")
+    private var speed by mutableStateOf(0.0)
+    private var layer by mutableStateOf(MapLayer.STREET)
+    private var authorized by mutableStateOf(false)
+    private var statusText by mutableStateOf("未授权")
+    private var providersText by mutableStateOf("")
 
-    /** 内部统一用 WGS84 保存目标点，显示时按图层转换 */
-    private var targetWgs: GeoPoint? = null
-    private var targetLabel: String = ""
+    private var mapView: MapView? = null
+    private var marker: Marker? = null
+    private var splashDone by mutableStateOf(false)
+    private var searchOpen by mutableStateOf(false)
+    private var panelExpanded by mutableStateOf(false)
+    private var showFavDialog by mutableStateOf(false)
+    private var showDiagDialog by mutableStateOf(false)
+    private var diagText by mutableStateOf("正在读取…")
+
+    private val favList = mutableStateListOf<Favorites.Fav>()
 
     private val permLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
 
     private val shizukuListener =
-        Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-            if (grantResult == PackageManager.PERMISSION_GRANTED) doAllowMock()
-            else toast("Shizuku 授权被拒绝，可改用开发者选项")
+        Shizuku.OnRequestPermissionResultListener { _, grant ->
+            if (grant == PackageManager.PERMISSION_GRANTED) doAllowMock()
+            else toast("Shizuku 授权被拒绝")
         }
-
-    private val refresher = object : Runnable {
-        override fun run() {
-            refreshUi()
-            ui.postDelayed(this, 400)
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         Configuration.getInstance().userAgentValue = packageName
         Configuration.getInstance().load(
-            applicationContext,
-            getSharedPreferences("osmdroid", MODE_PRIVATE)
+            applicationContext, getSharedPreferences("osmdroid", MODE_PRIVATE)
         )
+        Configuration.getInstance().tileFileSystemCacheMaxBytes = 120L * 1024 * 1024
+        Configuration.getInstance().tileFileSystemCacheTrimBytes = 100L * 1024 * 1024
 
-        b = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(b.root)
+        val map = MapView(this).apply {
+            setMultiTouchControls(true)
+            setTilesScaledToDpi(true)
+            setUseDataConnection(true)
+            minZoomLevel = 3.0
+            maxZoomLevel = 19.0
+            controller.setZoom(15.0)
+            controller.setCenter(GeoPoint(39.9087, 116.3975))
+        }
+        mapView = map
+        applyLayerInternal()
+        installTapHandler()
 
-        applyInsets()
-        setupMap()
-        setupControls()
-        requestRuntimePermissions()
+        favList.clear()
+        favList.addAll(Favorites.load(this))
+
         Shizuku.addRequestPermissionResultListener(shizukuListener)
+        requestRuntimePermissions()
+        setContent { AppRoot() }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    @Composable
+    private fun AppRoot() {
+        LaunchedEffect(Unit) {
+            while (true) {
+                running = MockService.running
+                curLat = MockService.curLat
+                curLng = MockService.curLng
+                providersText = MockService.activeProviders
+                authorized = mockAllowed()
+                statusText = when {
+                    running -> "模拟中 · 10Hz"
+                    authorized -> "就绪 · ${layer.title}"
+                    ShizukuHelper.isRunning() -> "Shizuku 已连接 · 点右侧放开权限"
+                    else -> "未授权 · Shizuku 或开发者选项"
+                }
+                delay(300)
+            }
+        }
 
-    private fun applyInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(b.root) { _, insets ->
-            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            b.searchContainer.setPadding(dp(12), bars.top + dp(10), dp(12), 0)
-            val lp = b.panel.layoutParams as FrameLayout.LayoutParams
-            lp.bottomMargin = bars.bottom + dp(12)
-            b.panel.layoutParams = lp
-            insets
+        Box(Modifier.fillMaxSize().background(Palette.Bg)) {
+            if (!splashDone) {
+                SplashScreen { splashDone = true }
+            } else {
+                MainScreen()
+            }
         }
     }
 
     // ---------------- 地图 ----------------
 
-    private fun setupMap() {
-        b.map.setMultiTouchControls(true)
-        b.map.setTilesScaledToDpi(true)
-        b.map.controller.setZoom(15.0)
-        b.map.controller.setCenter(GeoPoint(39.9087, 116.3975))
-        applyLayer()
-
+    private fun installTapHandler() {
+        val map = mapView ?: return
         val receiver = object : MapEventsReceiver {
             override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
-                hideResults()
                 setTargetFromLayer(p, "地图选点")
                 return true
             }
 
             override fun longPressHelper(p: GeoPoint): Boolean {
-                hideResults()
                 setTargetFromLayer(p, "移动终点")
-                if (speedKmh <= 0.0) {
-                    speedKmh = 30.0
-                    b.seekSpeed.progress = 30
-                    b.tvSpeed.text = speedLabel(speedKmh)
-                }
-                toast("终点已设，速度 ${speedKmh.toInt()} km/h")
+                if (speed <= 0.0) speed = 30.0
+                toast("终点已设 · ${speed.toInt()} km/h")
                 return true
             }
         }
-        b.map.overlays.add(MapEventsOverlay(receiver))
+        map.overlays.add(MapEventsOverlay(receiver))
     }
 
-    private fun applyLayer() {
-        b.map.setTileSource(
+    private fun applyLayerInternal() {
+        mapView?.setTileSource(
             when (layer) {
-                Layer.GAODE -> GaodeTileSource()
-                Layer.ESRI_STREET -> ArcGisTileSource(false)
-                Layer.ESRI_SAT -> ArcGisTileSource(true)
+                MapLayer.GAODE -> GaodeTileSource()
+                MapLayer.SATELLITE -> ArcGisTileSource(true)
+                MapLayer.STREET -> ArcGisTileSource(false)
             }
         )
-        targetWgs?.let { w ->
-            val d = toLayer(w.latitude, w.longitude)
-            marker?.position = d
-            b.map.invalidate()
-        }
-        refreshUi()
+        mapView?.invalidate()
     }
 
-    /** WGS84 → 当前图层坐标系 */
     private fun toLayer(lat: Double, lng: Double): GeoPoint =
         if (layer.gcj) {
             val g = CoordTransform.wgs84ToGcj02(lat, lng)
             GeoPoint(g[0], g[1])
-        } else {
-            GeoPoint(lat, lng)
-        }
+        } else GeoPoint(lat, lng)
 
-    /** 当前图层坐标系 → WGS84 */
     private fun fromLayer(p: GeoPoint): DoubleArray =
         if (layer.gcj) CoordTransform.gcj02ToWgs84(p.latitude, p.longitude)
         else doubleArrayOf(p.latitude, p.longitude)
@@ -171,23 +234,24 @@ class MainActivity : AppCompatActivity() {
     private fun setTargetFromLayer(p: GeoPoint, label: String) {
         val w = fromLayer(p)
         setTargetWgs(w[0], w[1], label)
-        marker?.position = p
-        b.map.invalidate()
     }
 
     private fun setTargetWgs(lat: Double, lng: Double, label: String) {
-        targetWgs = GeoPoint(lat, lng)
+        targetLat = lat
+        targetLng = lng
         targetLabel = label
 
+        val map = mapView ?: return
         if (marker == null) {
-            marker = Marker(b.map).apply {
+            marker = Marker(map).apply {
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                 icon = ContextCompat.getDrawable(this@MainActivity, R.drawable.ic_fg)
             }
-            b.map.overlays.add(marker)
+            map.overlays.add(marker)
         }
         marker?.title = label
         marker?.position = toLayer(lat, lng)
+        map.invalidate()
 
         if (MockService.running) {
             startService(
@@ -198,270 +262,24 @@ class MainActivity : AppCompatActivity() {
                 }
             )
         }
-        refreshUi()
     }
 
-    // ---------------- 搜索 ----------------
+    // ---------------- 业务 ----------------
 
-    private fun setupControls() {
-        b.seekSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                speedKmh = progress.toDouble()
-                b.tvSpeed.text = speedLabel(speedKmh)
-                if (MockService.running) MockService.speedKmh = speedKmh
-            }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {}
-            override fun onStopTrackingTouch(sb: SeekBar?) {}
-        })
-        b.tvSpeed.text = speedLabel(0.0)
-
-        b.btnSearch.setOnClickListener { doSearch() }
-        b.etSearch.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                doSearch()
-                true
-            } else false
-        }
-
-        b.fabLayer.setOnClickListener { showLayerPicker() }
-        b.fabFav.setOnClickListener { showFavorites() }
-        b.fabDiag.setOnClickListener { showDiagnostics() }
-
-        b.btnFav.setOnClickListener { favoriteCurrent() }
-        b.btnGrant.setOnClickListener { onGrantClick() }
-        b.btnStart.setOnClickListener { onStartClick() }
-    }
-
-    private fun doSearch() {
-        val q = b.etSearch.text?.toString()?.trim().orEmpty()
-        if (q.isBlank()) {
-            toast("输入地名再搜")
-            return
-        }
-        b.btnSearch.isEnabled = false
-        b.btnSearch.text = "…"
-
+    private fun doSearch(q: String, onResult: (List<PhotonSearch.Result>) -> Unit) {
         Thread {
-            val results = PhotonSearch.search(q)
-            ui.post {
-                b.btnSearch.isEnabled = true
-                b.btnSearch.text = "搜索"
-                renderResults(results)
-            }
+            val r = PhotonSearch.search(q)
+            runOnUiThread { onResult(r) }
         }.start()
     }
-
-    private fun renderResults(list: List<PhotonSearch.Result>) {
-        b.llResults.removeAllViews()
-        if (list.isEmpty()) {
-            toast("没搜到，换个关键词试试")
-            b.svResults.visibility = View.GONE
-            return
-        }
-        for (r in list) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                isClickable = true
-                setOnClickListener {
-                    hideResults()
-                    b.etSearch.setText(r.name)
-                    b.etSearch.clearFocus()
-                    setTargetWgs(r.lat, r.lng, r.name)
-                    b.map.controller.animateTo(toLayer(r.lat, r.lng))
-                    b.map.controller.setZoom(16.0)
-                }
-            }
-            row.addView(TextView(this).apply {
-                text = r.name
-                setTextColor(0xFF16161A.toInt())
-                textSize = 14.5f
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            if (r.detail.isNotBlank()) {
-                row.addView(TextView(this).apply {
-                    text = r.detail
-                    setTextColor(0xFF8A8A96.toInt())
-                    textSize = 11.5f
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-            }
-            b.llResults.addView(row)
-
-            b.llResults.addView(View(this).apply {
-                setBackgroundColor(0x14000000)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1)
-                )
-            })
-        }
-        b.svResults.visibility = View.VISIBLE
-    }
-
-    private fun hideResults() {
-        b.svResults.visibility = View.GONE
-    }
-
-    // ---------------- 图层 / 收藏 / 诊断 ----------------
-
-    private fun showLayerPicker() {
-        val items = Layer.values().map { it.title }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("地图图层")
-            .setSingleChoiceItems(items, layer.ordinal) { d, which ->
-                layer = Layer.values()[which]
-                applyLayer()
-                d.dismiss()
-            }
-            .show()
-    }
-
-    private fun favoriteCurrent() {
-        val t = targetWgs ?: run {
-            toast("先在地图上选个点")
-            return
-        }
-        val input = EditText(this).apply {
-            hint = "给这个位置起个名"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setText(targetLabel)
-        }
-        AlertDialog.Builder(this)
-            .setTitle("收藏位置")
-            .setView(input)
-            .setPositiveButton("保存") { _, _ ->
-                val name = input.text?.toString()?.trim().orEmpty()
-                    .ifBlank { targetLabel.ifBlank { "未命名" } }
-                Favorites.add(this, Favorites.Fav(name, t.latitude, t.longitude, false))
-                toast("已收藏：$name")
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun showFavorites() {
-        val list = Favorites.load(this)
-        if (list.isEmpty()) {
-            toast("还没有收藏，先选个点试试 ⭐")
-            return
-        }
-        val names = list.map { "${it.name}\n%.5f, %.5f".format(Locale.ROOT, it.lat, it.lng) }
-            .toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("收藏位置（${list.size}）")
-            .setItems(names) { _, which ->
-                val f = list[which]
-                setTargetWgs(f.lat, f.lng, f.name)
-                b.map.controller.animateTo(toLayer(f.lat, f.lng))
-                b.map.controller.setZoom(16.0)
-                toast("已跳到：${f.name}")
-            }
-            .setNeutralButton("清空全部") { _, _ ->
-                Favorites.save(this, emptyList())
-                toast("已清空收藏")
-            }
-            .setNegativeButton("关闭", null)
-            .show()
-    }
-
-    private fun showDiagnostics() {
-        toast("正在查询出口 IP…")
-        Thread {
-            val ip = IpCheck.query(true)
-            ui.post { renderDiagnostics(ip) }
-        }.start()
-    }
-
-    private fun renderDiagnostics(ip: IpCheck.Info?) {
-        val sb = StringBuilder()
-        sb.append("模拟位置权限：").append(if (mockAllowed()) "✅ 已允许" else "❌ 未允许").append("\n")
-        sb.append("Shizuku：").append(if (ShizukuHelper.isRunning()) "✅ 已连接" else "❌ 未运行").append("\n")
-        sb.append("服务：").append(if (MockService.running) "✅ 运行中" else "⏸ 已停止").append("\n")
-        sb.append("注入 provider：").append(MockService.activeProviders.ifBlank { "（未启动）" }).append("\n")
-        MockService.lastError?.let { sb.append("最近错误：").append(it).append("\n") }
-
-        sb.append("\n──── 出口 IP ────\n")
-        if (ip == null) {
-            sb.append("查询失败，检查网络\n")
-        } else {
-            sb.append(ip.ip).append("\n")
-            sb.append(ip.summary()).append("\n")
-            sb.append(String.format(Locale.ROOT, "IP 归属坐标：%.4f, %.4f\n", ip.lat, ip.lng))
-        }
-
-        sb.append("\n──── 系统定位实况 ────\n")
-        try {
-            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            for (p in lm.getProviders(true)) {
-                val loc = lm.getLastKnownLocation(p)
-                sb.append("\n• ").append(p).append("\n")
-                if (loc == null) {
-                    sb.append("   无数据\n")
-                    continue
-                }
-                sb.append(String.format(Locale.ROOT, "   %.6f, %.6f\n", loc.latitude, loc.longitude))
-                val mocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) loc.isMock
-                else {
-                    @Suppress("DEPRECATION")
-                    loc.isFromMockProvider
-                }
-                sb.append("   mock=").append(if (mocked) "是 ⚠️" else "否")
-                sb.append("  精度 ").append(loc.accuracy.toInt()).append("m")
-                sb.append("  龄期 ").append((System.currentTimeMillis() - loc.time) / 1000).append("s\n")
-            }
-        } catch (t: Throwable) {
-            sb.append("读取失败：").append(t.message).append("\n")
-        }
-
-        sb.append("\n──── 属地判断 ────\n")
-        val t = targetWgs
-        if (t != null) {
-            sb.append(String.format(Locale.ROOT, "GPS 模拟：%.4f, %.4f\n", t.latitude, t.longitude))
-            if (ip != null) {
-                val km = distance(t.latitude, t.longitude, ip.lat, ip.lng) / 1000
-                sb.append(String.format(Locale.ROOT, "IP 归属：%.4f, %.4f\n", ip.lat, ip.lng))
-                sb.append(String.format(Locale.ROOT, "两者相距：%.0f km\n", km))
-                if (km > 50) {
-                    sb.append("⚠️ 抖音 IP 属地会显示「").append(ip.place()).append("」\n")
-                    sb.append("要改属地必须换出口 IP（走代理）")
-                } else {
-                    sb.append("✅ GPS 与 IP 基本一致，属地不会露馅")
-                }
-            }
-        } else {
-            sb.append("还没选点")
-        }
-
-        val tv = TextView(this).apply {
-            text = sb.toString()
-            setTextColor(0xFF202028.toInt())
-            textSize = 12f
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            typeface = android.graphics.Typeface.MONOSPACE
-        }
-        val sv = android.widget.ScrollView(this).apply { addView(tv) }
-
-        AlertDialog.Builder(this)
-            .setTitle("自检")
-            .setView(sv)
-            .setPositiveButton("关闭", null)
-            .setNeutralButton("刷新") { _, _ -> showDiagnostics() }
-            .show()
-    }
-
-    // ---------------- Shizuku ----------------
 
     private fun onGrantClick() {
         when {
             !ShizukuHelper.isRunning() -> {
                 toast("Shizuku 未运行")
                 try {
-                    val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                    if (i != null) startActivity(i) else toast("未安装 Shizuku")
+                    packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                        ?.let { startActivity(it) }
                 } catch (_: Exception) {
                 }
             }
@@ -472,12 +290,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun doAllowMock() {
         ShizukuHelper.allowMock(packageName)
-            .onSuccess {
-                toast("已放开模拟位置权限")
-                refreshUi()
-            }
+            .onSuccess { toast("已放开模拟位置权限") }
             .onFailure {
-                toast("Shizuku 失败：${it.message}\n改用开发者选项")
+                toast("Shizuku 失败：${it.message}")
                 openDevSettings()
             }
     }
@@ -485,9 +300,7 @@ class MainActivity : AppCompatActivity() {
     private fun mockAllowed(): Boolean = try {
         val aom = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            aom.unsafeCheckOpNoThrow(
-                AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), packageName
-            )
+            aom.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), packageName)
         } else {
             @Suppress("DEPRECATION")
             aom.checkOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), packageName)
@@ -497,27 +310,24 @@ class MainActivity : AppCompatActivity() {
         false
     }
 
-    // ---------------- 启停 ----------------
-
-    private fun onStartClick() {
+    private fun toggleMock() {
         if (MockService.running) {
             startService(
                 Intent(this, MockService::class.java).apply { action = MockService.ACTION_STOP }
             )
-            ui.postDelayed({ refreshUi() }, 300)
             return
         }
-
-        val t = targetWgs ?: run {
-            toast("先点一下地图选个位置")
+        val lat = targetLat
+        val lng = targetLng
+        if (lat == null || lng == null) {
+            toast("先在地图上点一个位置")
             return
         }
-
         if (!mockAllowed()) {
             if (ShizukuHelper.isRunning() && ShizukuHelper.hasPermission()) {
                 doAllowMock()
-                ui.postDelayed({
-                    if (mockAllowed()) startMock(t) else toast("模拟位置权限未生效")
+                android.os.Handler(mainLooper).postDelayed({
+                    if (mockAllowed()) startMock(lat, lng) else toast("权限未生效")
                 }, 900)
             } else {
                 toast("需要先设为「模拟位置信息应用」")
@@ -525,26 +335,37 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        startMock(t)
+        startMock(lat, lng)
     }
 
-    private fun startMock(t: GeoPoint) {
-        val i = Intent(this, MockService::class.java).apply {
-            action = MockService.ACTION_START
-            putExtra(MockService.EXTRA_LAT, t.latitude)
-            putExtra(MockService.EXTRA_LNG, t.longitude)
-            putExtra(MockService.EXTRA_SPEED, speedKmh)
-        }
-        ContextCompat.startForegroundService(this, i)
-        toast("开始模拟 · 频率 10Hz")
-        ui.postDelayed({ refreshUi() }, 600)
+    private fun startMock(lat: Double, lng: Double) {
+        ContextCompat.startForegroundService(
+            this,
+            Intent(this, MockService::class.java).apply {
+                action = MockService.ACTION_START
+                putExtra(MockService.EXTRA_LAT, lat)
+                putExtra(MockService.EXTRA_LNG, lng)
+                putExtra(MockService.EXTRA_SPEED, speed)
+            }
+        )
+        toast("开始模拟")
+    }
+
+    private fun favoriteCurrent() {
+        val lat = targetLat ?: run { toast("先选个点"); return }
+        val lng = targetLng ?: return
+        val name = targetLabel.ifBlank { "未命名" }
+        Favorites.add(this, Favorites.Fav(name, lat, lng, false))
+        favList.clear()
+        favList.addAll(Favorites.load(this))
+        toast("已收藏：$name")
     }
 
     private fun openDevSettings() {
         try {
             startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
         } catch (_: Exception) {
-            toast("请手动打开 开发者选项 → 选择模拟位置信息应用")
+            toast("请手动打开 开发者选项")
         }
     }
 
@@ -565,107 +386,424 @@ class MainActivity : AppCompatActivity() {
         if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
 
-    // ---------------- UI ----------------
-
-    private fun speedLabel(v: Double): String {
-        val tag = when {
-            v < 0.5 -> "静止"
-            v < 8 -> "步行"
-            v < 25 -> "骑行"
-            v < 60 -> "驾车"
-            v < 120 -> "快速路"
-            else -> "高速"
-        }
-        return String.format(Locale.ROOT, "移动速度：%.0f km/h（%s）", v, tag)
-    }
-
-    private fun refreshUi() {
-        val running = MockService.running
-        b.btnStart.text = if (running) "停止模拟" else "开始模拟"
-
-        val allowed = mockAllowed()
-        val shizuku = ShizukuHelper.isRunning()
-        b.btnGrant.text = when {
-            !shizuku -> "连接 Shizuku"
-            !ShizukuHelper.hasPermission() -> "授权 Shizuku"
-            !allowed -> "放开权限"
-            else -> "已就绪"
-        }
-
-        b.tvStatus.text = when {
-            running -> "● 模拟中 · ${layer.title} · 10Hz"
-            allowed -> "● 就绪 · ${layer.title}"
-            shizuku -> "○ Shizuku 已连 · 点「放开权限」"
-            else -> "○ 未授权 · 用 Shizuku 或开发者选项"
-        }
-        b.tvStatus.setTextColor(
-            when {
-                running -> 0xFF3DDC84.toInt()
-                allowed -> 0xFF7FB0FF.toInt()
-                else -> 0xFFB0B0BA.toInt()
+    private fun buildDiag(): String {
+        val sb = StringBuilder()
+        sb.append("权限：").append(if (mockAllowed()) "已允许" else "未允许").append('\n')
+        sb.append("Shizuku：").append(if (ShizukuHelper.isRunning()) "已连接" else "未运行").append('\n')
+        sb.append("服务：").append(if (MockService.running) "运行中" else "已停止").append('\n')
+        sb.append("provider：").append(MockService.activeProviders.ifBlank { "-" }).append('\n')
+        sb.append("目标：").append(targetLabel).append('\n')
+        sb.append("\n系统定位：\n")
+        try {
+            val lm = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            for (p in lm.getProviders(true)) {
+                val loc = lm.getLastKnownLocation(p)
+                sb.append("· ").append(p).append('\n')
+                if (loc == null) {
+                    sb.append("  无数据\n")
+                    continue
+                }
+                sb.append(String.format(Locale.ROOT, "  %.5f, %.5f\n", loc.latitude, loc.longitude))
+                val mocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) loc.isMock
+                else {
+                    @Suppress("DEPRECATION")
+                    loc.isFromMockProvider
+                }
+                sb.append("  mock=").append(if (mocked) "是" else "否")
+                sb.append(" 精度").append(loc.accuracy.toInt()).append("m\n")
             }
-        )
-
-        val t = targetWgs
-        b.tvCoord.text = when {
-            running && t != null -> {
-                val d = distance(
-                    MockService.curLat, MockService.curLng,
-                    MockService.tgtLat, MockService.tgtLng
-                )
-                String.format(
-                    Locale.ROOT,
-                    "当前 %.6f, %.6f\n目标 %.6f, %.6f\n剩余 %.0f m · %s",
-                    MockService.curLat, MockService.curLng,
-                    MockService.tgtLat, MockService.tgtLng, d,
-                    MockService.activeProviders
-                )
-            }
-            t != null -> String.format(
-                Locale.ROOT,
-                "已选：%s\nWGS84 %.6f, %.6f",
-                targetLabel, t.latitude, t.longitude
-            )
-            else -> "点击地图选点\n长按设为移动终点"
+        } catch (t: Throwable) {
+            sb.append("读取失败：").append(t.message).append('\n')
         }
-
-        if (MockService.running) {
-            val g = toLayer(MockService.curLat, MockService.curLng)
-            b.map.controller.setCenter(g)
-        }
-    }
-
-    private fun distance(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-        val r = 6_371_000.0
-        val p1 = Math.toRadians(lat1)
-        val p2 = Math.toRadians(lat2)
-        val dp = Math.toRadians(lat2 - lat1)
-        val dl = Math.toRadians(lon2 - lon1)
-        val a = sin(dp / 2) * sin(dp / 2) + cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2)
-        return 2 * r * atan2(sqrt(a), sqrt(1 - a))
+        return sb.toString()
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     override fun onResume() {
         super.onResume()
-        b.map.onResume()
-        ui.post(refresher)
+        mapView?.onResume()
     }
 
     override fun onPause() {
         super.onPause()
-        b.map.onPause()
-        ui.removeCallbacks(refresher)
+        mapView?.onPause()
     }
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(shizukuListener)
-        ui.removeCallbacks(refresher)
         super.onDestroy()
     }
 
     companion object {
         private const val REQ_SHIZUKU = 4213
+    }
+
+    // ================= Compose 界面 =================
+
+    @Composable
+    private fun MainScreen() {
+        val insets = WindowInsets.systemBars.asPaddingValues()
+        val map = mapView
+
+        Box(Modifier.fillMaxSize()) {
+            if (map != null) {
+                AndroidView(factory = { map }, modifier = Modifier.fillMaxSize())
+            }
+
+            // 顶部：状态 + 搜索入口
+            Column(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = insets.calculateTopPadding() + 10.dp)
+                    .padding(horizontal = 14.dp)
+                    .fillMaxWidth()
+            ) {
+                StatusChip()
+                Spacer(Modifier.height(10.dp))
+                SearchEntry()
+            }
+
+            // 右侧悬浮按钮
+            Column(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                GlowIconButton(Glyph.Layers, active = true) { cycleLayer() }
+                GlowIconButton(Glyph.Star) { showFavDialog = true }
+                GlowIconButton(Glyph.Sliders) {
+                    diagText = buildDiag()
+                    showDiagDialog = true
+                }
+            }
+
+            // 底部控制面板
+            ControlPanel(Modifier.align(Alignment.BottomCenter))
+
+            if (searchOpen) {
+                SearchOverlay()
+            }
+        }
+
+        if (showFavDialog) {
+            AlertDialog(
+                onDismissRequest = { showFavDialog = false },
+                title = { Text("收藏位置", color = Palette.Text) },
+                text = {
+                    if (favList.isEmpty()) {
+                        Text("还没有收藏", color = Palette.Muted)
+                    } else {
+                        LazyColumn {
+                            items(favList) { f ->
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            setTargetWgs(f.lat, f.lng, f.name)
+                                            mapView?.controller?.animateTo(toLayer(f.lat, f.lng))
+                                            showFavDialog = false
+                                        }
+                                        .padding(vertical = 10.dp)
+                                ) {
+                                    Text(f.name, color = Palette.Text, fontSize = 15.sp)
+                                    Text(
+                                        String.format(Locale.ROOT, "%.5f, %.5f", f.lat, f.lng),
+                                        color = Palette.Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showFavDialog = false }) {
+                        Text("关闭", color = Palette.Primary)
+                    }
+                },
+                containerColor = Palette.Surface
+            )
+        }
+
+        if (showDiagDialog) {
+            AlertDialog(
+                onDismissRequest = { showDiagDialog = false },
+                title = { Text("自检", color = Palette.Text) },
+                text = {
+                    Text(
+                        diagText,
+                        color = Palette.Text.copy(alpha = 0.85f),
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { showDiagDialog = false }) {
+                        Text("关闭", color = Palette.Primary)
+                    }
+                },
+                containerColor = Palette.Surface
+            )
+        }
+    }
+
+    @Composable
+    private fun StatusChip() {
+        val dot = if (running) Palette.Accent else if (authorized) Palette.Primary else Palette.Muted
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(20.dp))
+                .background(Palette.Surface.copy(alpha = 0.88f))
+                .border(1.dp, Palette.Line, RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(8.dp))
+            Text(statusText, color = Palette.Text.copy(alpha = 0.9f), fontSize = 11.sp)
+        }
+    }
+
+    @Composable
+    private fun SearchEntry() {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Palette.Surface.copy(alpha = 0.9f))
+                .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
+                .clickable { searchOpen = true }
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GlyphIcon(Glyph.Search, Palette.Muted, 17.dp)
+            Spacer(Modifier.width(10.dp))
+            Text("搜索全球地点", color = Palette.Muted, fontSize = 14.sp)
+        }
+    }
+
+    private fun cycleLayer() {
+        layer = when (layer) {
+            MapLayer.STREET -> MapLayer.SATELLITE
+            MapLayer.SATELLITE -> MapLayer.GAODE
+            MapLayer.GAODE -> MapLayer.STREET
+        }
+        applyLayerInternal()
+        targetLat?.let { la ->
+            targetLng?.let { ln -> marker?.position = toLayer(la, ln) }
+        }
+        mapView?.invalidate()
+        toast(layer.title)
+    }
+
+    @Composable
+    private fun ControlPanel(modifier: Modifier = Modifier) {
+        val insets = WindowInsets.systemBars.asPaddingValues()
+        Column(
+            modifier
+                .padding(horizontal = 12.dp)
+                .padding(bottom = insets.calculateBottomPadding() + 12.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(Brush.verticalGradient(listOf(Palette.SurfaceHi, Palette.Surface)))
+                .border(1.dp, Palette.Line, RoundedCornerShape(26.dp))
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        ) {
+            // 拖动条
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .size(width = 34.dp, height = 4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Palette.Line)
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            val la = targetLat
+            val ln = targetLng
+            if (la != null && ln != null) {
+                Column {
+                    Text(
+                        targetLabel.ifBlank { "已选位置" },
+                        color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        String.format(Locale.ROOT, "%.6f, %.6f", la, ln),
+                        color = Palette.Muted, style = MonoStyle
+                    )
+                }
+            } else {
+                Text("点地图选位置 · 长按设终点", color = Palette.Muted, fontSize = 13.sp)
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    String.format(Locale.ROOT, "%.0f km/h", speed),
+                    color = Palette.PrimaryGlow, fontSize = 12.sp, fontFamily = FontFamily.Monospace
+                )
+                Spacer(Modifier.width(10.dp))
+                Slider(
+                    value = speed.toFloat(),
+                    onValueChange = {
+                        speed = it.toDouble()
+                        if (MockService.running) MockService.speedKmh = speed
+                    },
+                    valueRange = 0f..200f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Palette.Primary,
+                        activeTrackColor = Palette.Primary,
+                        inactiveTrackColor = Palette.Line
+                    )
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GlowIconButton(Glyph.Star, size = 44.dp, tint = Palette.Muted) { favoriteCurrent() }
+                Spacer(Modifier.width(10.dp))
+                GlowIconButton(
+                    Glyph.Crosshair, size = 44.dp, tint = Palette.Muted
+                ) { onGrantClick() }
+                Spacer(Modifier.width(12.dp))
+
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(23.dp))
+                        .background(
+                            if (running) Brush.horizontalGradient(
+                                listOf(Palette.Danger.copy(alpha = 0.9f), Palette.Danger.copy(alpha = 0.65f))
+                            ) else Brush.horizontalGradient(
+                                listOf(Palette.Primary, Palette.Primary.copy(alpha = 0.75f))
+                            )
+                        )
+                        .clickable { toggleMock() },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GlyphIcon(if (running) Glyph.Stop else Glyph.Play, Color.White, 16.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (running) "停止" else "开始模拟",
+                        color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SearchOverlay() {
+        var query by remember { mutableStateOf("") }
+        var results by remember { mutableStateOf<List<PhotonSearch.Result>>(emptyList()) }
+        var loading by remember { mutableStateOf(false) }
+        val focus = LocalFocusManager.current
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Palette.Bg.copy(alpha = 0.97f))
+        ) {
+            val insets = WindowInsets.systemBars.asPaddingValues()
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = insets.calculateTopPadding() + 12.dp)
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Palette.Surface)
+                            .border(1.dp, Palette.Line, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GlyphIcon(Glyph.Search, Palette.Muted, 16.dp)
+                        Spacer(Modifier.width(10.dp))
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Palette.Text, fontSize = 15.sp),
+                            cursorBrush = SolidColor(Palette.Primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                if (query.isNotBlank()) {
+                                    loading = true
+                                    focus.clearFocus()
+                                    doSearch(query) { r ->
+                                        results = r
+                                        loading = false
+                                    }
+                                }
+                            }),
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    GlowIconButton(Glyph.Close, size = 42.dp) {
+                        searchOpen = false
+                        results = emptyList()
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) {
+                        DotsLoading()
+                    }
+                }
+
+                if (results.isNotEmpty()) {
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(results) { r ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        setTargetWgs(r.lat, r.lng, r.name)
+                                        mapView?.controller?.animateTo(toLayer(r.lat, r.lng))
+                                        mapView?.controller?.setZoom(16.0)
+                                        searchOpen = false
+                                        results = emptyList()
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp)
+                            ) {
+                                Text(
+                                    r.name, color = Palette.Text, fontSize = 15.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                                if (r.detail.isNotBlank()) {
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        r.detail, color = Palette.Muted, fontSize = 11.5.sp,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (!loading) {
+                    Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.Center) {
+                        Text("输入地名后回车搜索", color = Palette.Muted, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
     }
 }
