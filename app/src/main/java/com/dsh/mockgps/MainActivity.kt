@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import android.provider.Settings
+import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import android.widget.Toast
@@ -410,6 +412,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startMock(lat: Double, lng: Double) {
+        if (!canOverlay()) {
+            toast("开启悬浮窗权限后可在退出 App 后继续监控")
+            requestOverlay()
+        }
+
         ContextCompat.startForegroundService(
             this,
             Intent(this, MockService::class.java).apply {
@@ -430,6 +437,21 @@ class MainActivity : ComponentActivity() {
         favList.clear()
         favList.addAll(Favorites.load(this))
         toast("已收藏：$name")
+    }
+
+    private fun canOverlay(): Boolean = runCatching {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+    }.getOrDefault(false)
+
+    private fun requestOverlay() {
+        runCatching {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        }
     }
 
     private fun openDevSettings() {
@@ -463,6 +485,18 @@ class MainActivity : ComponentActivity() {
         sb.append("Shizuku：").append(if (ShizukuHelper.isRunning()) "已连接" else "未运行").append('\n')
         sb.append("服务：").append(if (MockService.running) "运行中" else "已停止").append('\n')
         sb.append("provider：").append(MockService.activeProviders.ifBlank { "-" }).append('\n')
+        sb.append("注入源：").append(MockService.providerCount).append(" 个").append('\n')
+        sb.append("健康：")
+            .append(if (MockService.healthy) "正常" else "异常 · ${MockService.healthReason}")
+            .append('\n')
+        sb.append("自愈次数：").append(MockService.restartCount).append('\n')
+        sb.append("最后注入：")
+            .append(
+                if (MockService.lastInjectAt == 0L) "-"
+                else (System.currentTimeMillis() - MockService.lastInjectAt).toString() + " ms 前"
+            )
+            .append('\n')
+        sb.append("悬浮窗：").append(if (canOverlay()) "已授权" else "未授权").append('\n')
         sb.append("目标：").append(targetLabel).append('\n')
         sb.append("\n系统定位：\n")
         try {
