@@ -1,13 +1,16 @@
 package com.dsh.mockgps
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,13 +18,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -33,17 +35,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -53,34 +58,107 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 
-/** 全局配色：深空底 + 电光蓝，克制但有质感 */
+/** 深空 + 冷光，科技感配色 */
 object Palette {
-    val Bg = Color(0xFF07080C)
-    val Surface = Color(0xFF12141C)
-    val SurfaceHi = Color(0xFF1B1E2A)
+    val Bg = Color(0xFF05060A)
+    val BgDeep = Color(0xFF02030A)
+    val Surface = Color(0xFF0C0F18)
+    val Glass = Color(0x16FFFFFF)
+    val GlassStrong = Color(0x26FFFFFF)
     val Primary = Color(0xFF5B8CFF)
-    val PrimaryGlow = Color(0xFF7BA5FF)
-    val Accent = Color(0xFF00E6B8)
-    val Danger = Color(0xFFFF5A6E)
-    val Text = Color(0xFFF3F4F8)
-    val Muted = Color(0xFF8B90A5)
+    val Cyan = Color(0xFF00F5D4)
+    val Violet = Color(0xFF7B61FF)
+    val Danger = Color(0xFFFF5470)
+    val Text = Color(0xFFF4F6FB)
+    val Muted = Color(0xFF8A90A8)
     val Line = Color(0x1FFFFFFF)
 }
 
 val MonoStyle = TextStyle(
     fontFamily = FontFamily.Monospace,
-    fontSize = 11.5.sp,
-    letterSpacing = 0.3.sp
+    fontSize = 11.sp,
+    letterSpacing = 0.6.sp
 )
+
+// ---------------- 液态玻璃 ----------------
+
+/**
+ * 参考 liquidClass.js 的视觉语言：
+ * 半透明填充 + 双向渐变边框（左上亮、右下暗）+ 外阴影 + 顶部内高光。
+ * 用 Compose 原生绘制，不引入 WebView，避免每帧截图导致的卡顿。
+ */
+fun Modifier.liquidGlass(
+    shape: Shape = RoundedCornerShape(26.dp),
+    tint: Color = Palette.Glass,
+    glow: Color = Palette.Primary,
+    elevation: Dp = 18.dp
+): Modifier = this
+    .shadow(
+        elevation = elevation,
+        shape = shape,
+        ambientColor = glow.copy(alpha = 0.35f),
+        spotColor = Color.Black.copy(alpha = 0.6f)
+    )
+    .clip(shape)
+    .background(
+        Brush.linearGradient(
+            colors = listOf(
+                tint.copy(alpha = tint.alpha * 1.35f),
+                tint.copy(alpha = tint.alpha * 0.55f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        )
+    )
+    .border(
+        width = 1.dp,
+        brush = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.55f),
+                Color.White.copy(alpha = 0.10f),
+                Color.White.copy(alpha = 0.02f)
+            ),
+            start = Offset.Zero,
+            end = Offset.Infinite
+        ),
+        shape = shape
+    )
+
+/** 玻璃面板：顶部高光条 + 内容 */
+@Composable
+fun GlassPanel(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(26.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier
+            .liquidGlass(shape)
+            .graphicsLayer { }
+    ) {
+        // 顶部内高光
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+                    startY = 0f,
+                    endY = 26.dp.toPx()
+                ),
+                size = Size(size.width, 26.dp.toPx())
+            )
+        }
+        Box(content = content)
+    }
+}
 
 // ---------------- 自绘图标 ----------------
 
-enum class Glyph { Pin, Layers, Star, Search, Close, Play, Stop, Crosshair, Sliders, Satellite }
+enum class Glyph { Pin, Layers, Star, Search, Close, Play, Stop, Crosshair, Sliders, Satellite, Target }
 
 @Composable
 fun GlyphIcon(
@@ -102,21 +180,20 @@ fun GlyphIcon(
             Glyph.Crosshair -> drawCrosshair(color, s)
             Glyph.Sliders -> drawSliders(color, s)
             Glyph.Satellite -> drawSatellite(color, s)
+            Glyph.Target -> drawCrosshair(color, s)
         }
     }
 }
 
 private fun DrawScope.drawPin(color: Color, s: Float) {
-    val w = s
-    val h = s
     val p = Path().apply {
-        moveTo(w * 0.5f, h * 0.95f)
-        cubicTo(w * 0.12f, h * 0.55f, w * 0.18f, h * 0.02f, w * 0.5f, h * 0.02f)
-        cubicTo(w * 0.82f, h * 0.02f, w * 0.88f, h * 0.55f, w * 0.5f, h * 0.95f)
+        moveTo(s * 0.5f, s * 0.96f)
+        cubicTo(s * 0.10f, s * 0.52f, s * 0.16f, s * 0.02f, s * 0.5f, s * 0.02f)
+        cubicTo(s * 0.84f, s * 0.02f, s * 0.90f, s * 0.52f, s * 0.5f, s * 0.96f)
         close()
     }
     drawPath(p, color)
-    drawCircle(Color(0xFF07080C), radius = w * 0.14f, center = Offset(w * 0.5f, h * 0.36f))
+    drawCircle(Palette.Bg, radius = s * 0.145f, center = Offset(s * 0.5f, s * 0.36f))
 }
 
 private fun DrawScope.drawLayers(color: Color, s: Float) {
@@ -130,14 +207,14 @@ private fun DrawScope.drawLayers(color: Color, s: Float) {
             lineTo(c - d * 1.6f, c - d + i * d)
             close()
         }
-        drawPath(p, color.copy(alpha = 0.35f + i * 0.3f), style = Stroke(width = s * 0.06f))
+        drawPath(p, color.copy(alpha = 0.4f + i * 0.28f), style = Stroke(width = s * 0.055f))
     }
 }
 
 private fun DrawScope.drawStar(color: Color, s: Float) {
     val c = s / 2
-    val r1 = s * 0.42f
-    val r2 = s * 0.18f
+    val r1 = s * 0.44f
+    val r2 = s * 0.17f
     val p = Path()
     for (i in 0 until 10) {
         val r = if (i % 2 == 0) r1 else r2
@@ -151,19 +228,13 @@ private fun DrawScope.drawStar(color: Color, s: Float) {
 }
 
 private fun DrawScope.drawSearch(color: Color, s: Float) {
-    drawCircle(
-        color, radius = s * 0.28f, center = Offset(s * 0.42f, s * 0.42f),
-        style = Stroke(width = s * 0.09f)
-    )
-    drawLine(
-        color, Offset(s * 0.63f, s * 0.63f), Offset(s * 0.88f, s * 0.88f),
-        strokeWidth = s * 0.1f, cap = StrokeCap.Round
-    )
+    drawCircle(color, s * 0.27f, Offset(s * 0.42f, s * 0.42f), style = Stroke(s * 0.09f))
+    drawLine(color, Offset(s * 0.62f, s * 0.62f), Offset(s * 0.88f, s * 0.88f), s * 0.1f, StrokeCap.Round)
 }
 
 private fun DrawScope.drawClose(color: Color, s: Float) {
-    drawLine(color, Offset(s * 0.25f, s * 0.25f), Offset(s * 0.75f, s * 0.75f), s * 0.1f, StrokeCap.Round)
-    drawLine(color, Offset(s * 0.75f, s * 0.25f), Offset(s * 0.25f, s * 0.75f), s * 0.1f, StrokeCap.Round)
+    drawLine(color, Offset(s * 0.26f, s * 0.26f), Offset(s * 0.74f, s * 0.74f), s * 0.1f, StrokeCap.Round)
+    drawLine(color, Offset(s * 0.74f, s * 0.26f), Offset(s * 0.26f, s * 0.74f), s * 0.1f, StrokeCap.Round)
 }
 
 private fun DrawScope.drawPlay(color: Color, s: Float) {
@@ -181,78 +252,104 @@ private fun DrawScope.drawStop(color: Color, s: Float) {
         color,
         topLeft = Offset(s * 0.3f, s * 0.3f),
         size = Size(s * 0.4f, s * 0.4f),
-        cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.06f)
+        cornerRadius = androidx.compose.ui.geometry.CornerRadius(s * 0.07f)
     )
 }
 
 private fun DrawScope.drawCrosshair(color: Color, s: Float) {
     val c = s / 2
-    drawCircle(color, s * 0.3f, Offset(c, c), style = Stroke(s * 0.08f))
-    drawCircle(color, s * 0.06f, Offset(c, c))
-    val len = s * 0.14f
-    drawLine(color, Offset(c, s * 0.02f), Offset(c, s * 0.02f + len), s * 0.07f, StrokeCap.Round)
-    drawLine(color, Offset(c, s * 0.98f - len), Offset(c, s * 0.98f), s * 0.07f, StrokeCap.Round)
-    drawLine(color, Offset(s * 0.02f, c), Offset(s * 0.02f + len, c), s * 0.07f, StrokeCap.Round)
-    drawLine(color, Offset(s * 0.98f - len, c), Offset(s * 0.98f, c), s * 0.07f, StrokeCap.Round)
+    drawCircle(color, s * 0.29f, Offset(c, c), style = Stroke(s * 0.075f))
+    drawCircle(color, s * 0.05f, Offset(c, c))
+    val l = s * 0.13f
+    drawLine(color, Offset(c, s * 0.02f), Offset(c, s * 0.02f + l), s * 0.07f, StrokeCap.Round)
+    drawLine(color, Offset(c, s * 0.98f - l), Offset(c, s * 0.98f), s * 0.07f, StrokeCap.Round)
+    drawLine(color, Offset(s * 0.02f, c), Offset(s * 0.02f + l, c), s * 0.07f, StrokeCap.Round)
+    drawLine(color, Offset(s * 0.98f - l, c), Offset(s * 0.98f, c), s * 0.07f, StrokeCap.Round)
 }
 
 private fun DrawScope.drawSliders(color: Color, s: Float) {
     val ys = listOf(0.28f, 0.5f, 0.72f)
     val xs = listOf(0.35f, 0.65f, 0.45f)
     ys.forEachIndexed { i, y ->
-        drawLine(color.copy(alpha = 0.5f), Offset(s * 0.15f, s * y), Offset(s * 0.85f, s * y), s * 0.06f, StrokeCap.Round)
-        drawCircle(color, s * 0.1f, Offset(s * xs[i], s * y))
+        drawLine(color.copy(alpha = 0.45f), Offset(s * 0.14f, s * y), Offset(s * 0.86f, s * y), s * 0.055f, StrokeCap.Round)
+        drawCircle(color, s * 0.095f, Offset(s * xs[i], s * y))
     }
 }
 
 private fun DrawScope.drawSatellite(color: Color, s: Float) {
     val c = s / 2
-    drawCircle(color, s * 0.2f, Offset(c, c), style = Stroke(s * 0.07f))
-    drawCircle(color, s * 0.34f, Offset(c, c), style = Stroke(s * 0.05f))
-    drawLine(color, Offset(c, s * 0.02f), Offset(c, s * 0.28f), s * 0.07f, StrokeCap.Round)
+    drawCircle(color, s * 0.19f, Offset(c, c), style = Stroke(s * 0.07f))
+    drawCircle(color, s * 0.33f, Offset(c, c), style = Stroke(s * 0.045f))
+    drawLine(color, Offset(c, s * 0.02f), Offset(c, s * 0.27f), s * 0.07f, StrokeCap.Round)
 }
 
-// ---------------- 通用组件 ----------------
+// ---------------- 交互组件 ----------------
 
-/** 按压缩放的圆形按钮 */
+/** 玻璃质感圆形按钮，按压有 3D 下沉 + 光晕 */
 @Composable
-fun GlowIconButton(
+fun GlassButton(
     glyph: Glyph,
     modifier: Modifier = Modifier,
-    size: Dp = 46.dp,
+    size: Dp = 48.dp,
     tint: Color = Palette.Text,
     active: Boolean = false,
+    glow: Color = Palette.Primary,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) 0.9f else 1f,
-        animationSpec = tween(120),
-        label = "press"
-    )
+    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, tween(110), label = "s")
+    val tilt by animateFloatAsState(if (pressed) 8f else 0f, tween(140), label = "t")
+
     Box(
         modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                rotationX = tilt
+                cameraDistance = 20f * density
+            }
+            .shadow(
+                elevation = if (active) 14.dp else 8.dp,
+                shape = CircleShape,
+                ambientColor = if (active) glow.copy(alpha = 0.6f) else Color.Transparent,
+                spotColor = Color.Black.copy(alpha = 0.5f)
+            )
             .size(size)
             .clip(CircleShape)
-            .background(if (active) Palette.Primary.copy(alpha = 0.22f) else Palette.Surface.copy(alpha = 0.82f))
-            .border(1.dp, if (active) Palette.Primary.copy(alpha = 0.6f) else Palette.Line, CircleShape)
+            .background(
+                if (active) {
+                    Brush.radialGradient(
+                        listOf(glow.copy(alpha = 0.45f), glow.copy(alpha = 0.16f))
+                    )
+                } else {
+                    Brush.radialGradient(
+                        listOf(Color.White.copy(alpha = 0.13f), Color.White.copy(alpha = 0.05f))
+                    )
+                }
+            )
+            .border(
+                1.dp,
+                Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.5f), Color.White.copy(alpha = 0.06f))
+                ),
+                CircleShape
+            )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        GlyphIcon(glyph, tint, size * 0.44f)
+        GlyphIcon(glyph, if (active) Color.White else tint, size * 0.42f)
     }
 }
 
-/** 三个点跳动的加载动画 */
+/** 三点跳动 */
 @Composable
 fun DotsLoading(color: Color = Palette.Primary, modifier: Modifier = Modifier) {
-    val t = rememberInfiniteTransition(label = "dots")
+    val t = rememberInfiniteTransition(label = "d")
     val phase by t.animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
-        label = "ph"
+        label = "p"
     )
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(3) { i ->
@@ -263,78 +360,210 @@ fun DotsLoading(color: Color = Palette.Primary, modifier: Modifier = Modifier) {
                     .size(7.dp)
                     .graphicsLayer { translationY = -lift }
                     .clip(CircleShape)
-                    .background(color.copy(alpha = 0.35f + lift / 10f))
+                    .background(color.copy(alpha = 0.4f + lift / 12f))
             )
         }
     }
 }
 
-/** 启动动画：脉冲波纹 + 定位针 + 字标 */
+/** HUD 角标：四角 L 形，带扫描线 */
+@Composable
+fun HudFrame(
+    modifier: Modifier = Modifier,
+    color: Color = Palette.Cyan,
+    scanning: Boolean = true
+) {
+    val t = rememberInfiniteTransition(label = "hud")
+    val sweep by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Reverse),
+        label = "sw"
+    )
+    Canvas(modifier) {
+        val len = 18.dp.toPx()
+        val stroke = 1.2.dp.toPx()
+        val inset = 0f
+        // 四角
+        listOf(
+            Offset(inset, inset) to Offset(1f, 1f),
+            Offset(size.width - inset, inset) to Offset(-1f, 1f),
+            Offset(inset, size.height - inset) to Offset(1f, -1f),
+            Offset(size.width - inset, size.height - inset) to Offset(-1f, -1f)
+        ).forEach { (o, dir) ->
+            drawLine(color.copy(alpha = 0.55f), o, Offset(o.x + dir.x * len, o.y), stroke, StrokeCap.Round)
+            drawLine(color.copy(alpha = 0.55f), o, Offset(o.x, o.y + dir.y * len), stroke, StrokeCap.Round)
+        }
+        if (scanning) {
+            val y = size.height * sweep
+            drawRect(
+                brush = Brush.verticalGradient(
+                    listOf(Color.Transparent, color.copy(alpha = 0.10f), Color.Transparent),
+                    startY = y - 20f,
+                    endY = y + 20f
+                ),
+                size = Size(size.width, 40f),
+                topLeft = Offset(0f, y - 20f)
+            )
+        }
+    }
+}
+
+/** 目标点位脉冲环 */
+@Composable
+fun PulseMarker(modifier: Modifier = Modifier, color: Color = Palette.Cyan) {
+    val t = rememberInfiniteTransition(label = "pulse")
+    val p by t.animateFloat(
+        0f, 1f,
+        infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "pp"
+    )
+    Canvas(modifier) {
+        val r0 = size.minDimension * 0.16f
+        for (i in 0..2) {
+            val prog = ((p + i / 3f) % 1f)
+            drawCircle(
+                color = color.copy(alpha = (1f - prog) * 0.5f),
+                radius = r0 + size.minDimension * 0.34f * prog,
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+        }
+        drawCircle(color.copy(alpha = 0.9f), r0 * 0.34f)
+        drawCircle(color.copy(alpha = 0.35f), r0 * 0.7f, style = Stroke(1.dp.toPx()))
+    }
+}
+
+// ---------------- 启动动画 ----------------
+
+/**
+ * 液态玻璃启动页：
+ * 圆形图标 + 旋转光带 + 双层脉冲波纹 + 字标。
+ * 所有动画都走 graphicsLayer，不触发重组。
+ */
 @Composable
 fun SplashScreen(onFinish: () -> Unit) {
     val t = rememberInfiniteTransition(label = "splash")
     val wave by t.animateFloat(
         0f, 1f,
-        infiniteRepeatable(tween(2000, easing = LinearEasing), RepeatMode.Restart),
-        label = "wave"
+        infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+        label = "w"
     )
-    val fadeIn = remember { Animatable(0f) }
-    val pinScale = remember { Animatable(0.6f) }
+    val sheen by t.animateFloat(
+        0f, 360f,
+        infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
+        label = "sheen"
+    )
+
+    val enter = remember { Animatable(0f) }
+    val glow = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        fadeIn.animateTo(1f, tween(600))
-        pinScale.animateTo(1f, tween(500, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        enter.animateTo(1f, tween(700, easing = FastOutSlowInEasing))
+        glow.animateTo(1f, tween(500))
         delay(900)
         onFinish()
     }
 
     Box(
-        Modifier.fillMaxSize().background(Palette.Bg),
+        Modifier.fillMaxSize().background(
+            Brush.radialGradient(
+                colors = listOf(Color(0xFF0B1024), Palette.BgDeep),
+                radius = 1400f
+            )
+        ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(240.dp)) {
-            val c = center
-            val base = size.minDimension * 0.42f
+        // 脉冲波纹
+        Canvas(Modifier.size(280.dp)) {
+            val base = size.minDimension * 0.30f
             for (i in 0..2) {
-                val p = ((wave + i / 3f) % 1f)
+                val prog = ((wave + i / 3f) % 1f)
                 drawCircle(
-                    color = Palette.Primary.copy(alpha = (1f - p) * 0.30f * fadeIn.value),
-                    radius = base * p,
-                    center = c,
-                    style = Stroke(width = 1.6.dp.toPx())
+                    color = Palette.Primary.copy(alpha = (1f - prog) * 0.35f * enter.value),
+                    radius = base + size.minDimension * 0.22f * prog,
+                    style = Stroke(1.4.dp.toPx())
                 )
             }
         }
+
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier
-                    .scale(pinScale.value)
-                    .size(62.dp)
-                    .graphicsLayer { alpha = fadeIn.value }
+                    .graphicsLayer {
+                        val s = 0.75f + 0.25f * enter.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = enter.value
+                    }
+                    .size(112.dp)
+                    .shadow(
+                        elevation = 26.dp,
+                        shape = CircleShape,
+                        ambientColor = Palette.Primary.copy(alpha = 0.7f),
+                        spotColor = Palette.Primary
+                    )
+                    .clip(CircleShape)
             ) {
-                GlyphIcon(Glyph.Pin, Palette.Primary, 62.dp)
+                Image(
+                    painter = painterResource(R.mipmap.ic_launcher),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                )
+                // 液态光泽扫过
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.sweepGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.30f * glow.value),
+                                Color.Transparent
+                            ),
+                            center = center
+                        ),
+                        radius = size.minDimension / 2,
+                        alpha = 0.9f
+                    )
+                }
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.4f * glow.value),
+                        radius = size.minDimension / 2,
+                        style = Stroke(1.5.dp.toPx())
+                    )
+                }
             }
-            Spacer(Modifier.height(26.dp))
+
+            Spacer(Modifier.height(30.dp))
+
             Text(
                 buildAnnotatedString {
-                    withStyle(SpanStyle(color = Palette.Text, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)) {
-                        append("MOCK")
+                    withStyle(SpanStyle(color = Palette.Text, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)) {
+                        append("MY")
                     }
-                    withStyle(SpanStyle(color = Palette.Primary, fontWeight = FontWeight.Bold, letterSpacing = 8.sp)) {
-                        append(" GPS")
+                    withStyle(SpanStyle(color = Palette.Primary, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)) {
+                        append(" DINGWEI")
                     }
                 },
-                style = TextStyle(fontSize = 17.sp),
-                modifier = Modifier.graphicsLayer { alpha = fadeIn.value }
+                style = TextStyle(fontSize = 18.sp),
+                modifier = Modifier.graphicsLayer { alpha = enter.value }
             )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "全球定位引擎",
-                color = Palette.Muted,
-                fontSize = 11.sp,
-                letterSpacing = 3.sp,
-                modifier = Modifier.graphicsLayer { alpha = fadeIn.value * 0.9f }
-            )
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.graphicsLayer { alpha = enter.value * 0.85f }
+            ) {
+                Box(Modifier.size(4.dp).clip(CircleShape).background(Palette.Cyan))
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    "GLOBAL POSITION ENGINE",
+                    color = Palette.Muted,
+                    fontSize = 9.5.sp,
+                    letterSpacing = 3.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
         }
     }
 }
