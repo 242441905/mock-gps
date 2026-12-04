@@ -306,7 +306,7 @@ class FloatWindow(private val context: Context) {
             // 呼吸点
             val pulse = 0.5f + 0.5f * (sin(phase * Math.PI * 2).toFloat())
             p.color = (accent() and 0x00FFFFFF) or (0x80 * pulse).toInt().shl(24)
-            canvas.drawCircle(dp(15f).toFloat(), h / 2f, dp(3.4f), p)
+            canvas.drawCircle(dp(15f).toFloat(), h / 2f, dp(3.4f).toFloat(), p)
 
             // 文字
             txt.color = white
@@ -399,20 +399,20 @@ class FloatWindow(private val context: Context) {
             txt.color = if (healthy) white else amber
             canvas.drawText(
                 if (healthy) "[ LIVE ]" else "[ RECOVER ]",
-                w - dp(36f), dp(18f), txt
+                w - dp(36f), dp(18f).toFloat(), txt
             )
             txt.textAlign = Paint.Align.LEFT
 
             // 幽灵按钮 ◦
             txt.color = dim
             txt.textSize = dp(12f).toFloat()
-            canvas.drawText("◦", w - dp(26f), dp(19f), txt)
+            canvas.drawText("◦", w - dp(26f), dp(19f).toFloat(), txt)
             // 折叠按钮 −
-            canvas.drawText("−", w - dp(13f), dp(19f), txt)
+            canvas.drawText("−", w - dp(13f), dp(19f).toFloat(), txt)
 
             // 分隔线
             p.color = 0x22FFFFFF
-            canvas.drawRect(dp(12f).toFloat(), dp(25f), w - dp(12f), dp(25f).toFloat() + 1f, p)
+            canvas.drawRect(dp(12f).toFloat(), dp(25f).toFloat(), w - dp(12f), dp(25f).toFloat() + 1f, p)
 
             // ---- 数据区 ----
             var y = dp(42f).toFloat()
