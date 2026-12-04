@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
     private var showFavDialog by mutableStateOf(false)
     private var showDiagDialog by mutableStateOf(false)
     private var showLayerDialog by mutableStateOf(false)
-    private var floatOn by mutableStateOf(true)
+    private var floatMode by mutableStateOf(2)
     private var diagText by mutableStateOf("正在读取…")
     private var crashText by mutableStateOf<String?>(null)
 
@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
         favList.clear()
         favList.addAll(Favorites.load(this))
 
-        floatOn = Prefs.floatOn(this)
+        floatMode = Prefs.floatMode(this)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         requestRuntimePermissions()
         setContent {
@@ -441,6 +441,17 @@ class MainActivity : ComponentActivity() {
         favList.clear()
         favList.addAll(Favorites.load(this))
         toast("已收藏：$name")
+    }
+
+    private fun applyFloatMode(m: Int) {
+        floatMode = m
+        Prefs.setFloatMode(this, m)
+        if (m != 0 && !canOverlay()) requestOverlay()
+        startService(
+            Intent(this, MockService::class.java).apply {
+                action = MockService.ACTION_FLOAT
+            }
+        )
     }
 
     private fun canOverlay(): Boolean = runCatching {
@@ -869,35 +880,47 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GlyphIcon(Glyph.Satellite, Palette.Muted, 14.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("常驻悬浮窗", color = Palette.Muted, fontSize = 12.sp)
+                GlyphIcon(Glyph.Satellite, Palette.Muted, 13.dp)
+                Spacer(Modifier.width(7.dp))
+                Text("悬浮监视器", color = Palette.Muted, fontSize = 11.5.sp)
                 Spacer(Modifier.weight(1f))
-                Switch(
-                    checked = floatOn,
-                    onCheckedChange = { v ->
-                        floatOn = v
-                        Prefs.setFloatOn(this@MainActivity, v)
-                        if (!v) runCatching { requestOverlay() }
-                        startService(
-                            Intent(this@MainActivity, MockService::class.java).apply {
-                                action = MockService.ACTION_FLOAT
-                            }
+            }
+            Spacer(Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0 to "关", 1 to "幽灵", 2 to "迷你", 3 to "HUD").forEach { (m, label) ->
+                    val on = floatMode == m
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(
+                                if (on) Palette.Primary.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.045f)
+                            )
+                            .border(
+                                1.dp,
+                                if (on) Palette.Primary.copy(alpha = 0.55f)
+                                else Color.White.copy(alpha = 0.07f),
+                                RoundedCornerShape(11.dp)
+                            )
+                            .clickable { applyFloatMode(m) }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            label,
+                            color = if (on) Palette.Text else Palette.Muted,
+                            fontSize = 11.sp,
+                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal
                         )
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Palette.Cyan,
-                        checkedTrackColor = Palette.Primary.copy(alpha = 0.5f),
-                        uncheckedThumbColor = Palette.Muted,
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
-                    )
-                )
+                    }
+                }
             }
 
             Spacer(Modifier.height(10.dp))
