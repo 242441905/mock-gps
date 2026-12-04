@@ -54,6 +54,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Switch
 import java.io.File
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
     private var showFavDialog by mutableStateOf(false)
     private var showDiagDialog by mutableStateOf(false)
     private var showLayerDialog by mutableStateOf(false)
+    private var floatOn by mutableStateOf(true)
     private var diagText by mutableStateOf("正在读取…")
     private var crashText by mutableStateOf<String?>(null)
 
@@ -180,6 +183,7 @@ class MainActivity : ComponentActivity() {
         favList.clear()
         favList.addAll(Favorites.load(this))
 
+        floatOn = Prefs.floatOn(this)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         requestRuntimePermissions()
         setContent {
@@ -865,7 +869,38 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GlyphIcon(Glyph.Satellite, Palette.Muted, 14.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("常驻悬浮窗", color = Palette.Muted, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                Switch(
+                    checked = floatOn,
+                    onCheckedChange = { v ->
+                        floatOn = v
+                        Prefs.setFloatOn(this@MainActivity, v)
+                        if (!v) runCatching { requestOverlay() }
+                        startService(
+                            Intent(this@MainActivity, MockService::class.java).apply {
+                                action = MockService.ACTION_FLOAT
+                            }
+                        )
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Palette.Cyan,
+                        checkedTrackColor = Palette.Primary.copy(alpha = 0.5f),
+                        uncheckedThumbColor = Palette.Muted,
+                        uncheckedTrackColor = Color.White.copy(alpha = 0.1f)
+                    )
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassButton(Glyph.Star, size = 44.dp, tint = Palette.Muted) { favoriteCurrent() }
