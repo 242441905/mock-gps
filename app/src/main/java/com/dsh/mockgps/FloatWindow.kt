@@ -152,8 +152,8 @@ class FloatWindow(private val context: Context) {
             setPadding(0, dp(9f), 0, 0)
             gravity = Gravity.CENTER_VERTICAL
         }
-        val btnStop = chip("停止", 0xFFFF5470, onClick = { onStop?.invoke() })
-        val btnOpen = chip("打开", 0xFF5B8CFF, onClick = { onOpen?.invoke() })
+        val btnStop = chip("停止", 0xFFFF5470.toInt(), onClick = { onStop?.invoke() })
+        val btnOpen = chip("打开", 0xFF5B8CFF.toInt(), onClick = { onOpen?.invoke() })
         row3.addView(btnStop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         row3.addView(View(context), LinearLayout.LayoutParams(dp(7f), 1))
         row3.addView(btnOpen, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
