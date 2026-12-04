@@ -38,6 +38,7 @@ class MockService : Service() {
         const val ACTION_START = "com.dsh.mockgps.START"
         const val ACTION_STOP = "com.dsh.mockgps.STOP"
         const val ACTION_TARGET = "com.dsh.mockgps.TARGET"
+        const val ACTION_FLOAT = "com.dsh.mockgps.FLOAT"
 
         const val EXTRA_LAT = "lat"
         const val EXTRA_LNG = "lng"
@@ -121,6 +122,13 @@ class MockService : Service() {
                 tgtLat = intent.getDoubleExtra(EXTRA_LAT, tgtLat)
                 tgtLng = intent.getDoubleExtra(EXTRA_LNG, tgtLng)
             }
+            ACTION_FLOAT -> {
+                if (Prefs.floatOn(this)) {
+                    floatWindow?.show()
+                } else {
+                    floatWindow?.hide()
+                }
+            }
             ACTION_START -> {
                 tgtLat = intent.getDoubleExtra(EXTRA_LAT, tgtLat)
                 tgtLng = intent.getDoubleExtra(EXTRA_LNG, tgtLng)
@@ -168,7 +176,7 @@ class MockService : Service() {
                 }
             }
         }
-        floatWindow?.show()
+        if (Prefs.floatOn(this)) floatWindow?.show()
 
         running = true
         ui.removeCallbacks(ticker)
