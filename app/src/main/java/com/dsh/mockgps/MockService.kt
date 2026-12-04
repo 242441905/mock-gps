@@ -123,10 +123,12 @@ class MockService : Service() {
                 tgtLng = intent.getDoubleExtra(EXTRA_LNG, tgtLng)
             }
             ACTION_FLOAT -> {
-                if (Prefs.floatOn(this)) {
-                    floatWindow?.show()
-                } else {
+                val m = Prefs.floatMode(this)
+                if (m == 0) {
                     floatWindow?.hide()
+                } else {
+                    floatWindow?.mode = modeOf(m)
+                    floatWindow?.show()
                 }
             }
             ACTION_START -> {
@@ -176,7 +178,11 @@ class MockService : Service() {
                 }
             }
         }
-        if (Prefs.floatOn(this)) floatWindow?.show()
+        val fm = Prefs.floatMode(this)
+        if (fm != 0) {
+            floatWindow?.mode = modeOf(fm)
+            floatWindow?.show()
+        }
 
         running = true
         ui.removeCallbacks(ticker)
@@ -378,6 +384,12 @@ class MockService : Service() {
         val y = sin(dl) * cos(p2)
         val x = cos(p1) * sin(p2) - sin(p1) * cos(p2) * cos(dl)
         return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
+    }
+
+    private fun modeOf(m: Int): FloatWindow.Mode = when (m) {
+        1 -> FloatWindow.Mode.GHOST
+        3 -> FloatWindow.Mode.FULL
+        else -> FloatWindow.Mode.MINI
     }
 
     private fun goForeground() {
